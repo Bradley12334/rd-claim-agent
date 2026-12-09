@@ -1,0 +1,77 @@
+modules:
+  # The Rovo agent people chat with. Its name must be 30 characters or fewer.
+  rovo:agent:
+    - key: rd-claim-agent
+      name: "Ping Test Agent"
+      description: >
+        Test agent for a Forge app. Reports which Jira space the user is
+        viewing.
+      prompt: >
+        You are a test agent for a Forge app. Your only tool is the ping action.
+
+        When the user types "ping", or asks which Jira space you can see, run
+        the ping action and report exactly what it returned, including where the
+        project key came from. Never make up a project key. If ping found none,
+        say so.
+      conversationStarters:
+        - ping
+      actions:
+        - ping
+
+  # Rovo actions are the tools the agent can call. GET means it only reads.
+  action:
+    - key: ping
+      name: Ping
+      function: ping-function
+      actionVerb: GET
+      description: >
+        Test action. Returns the key of the Jira space (project) the user is
+        looking at, read from the page context, or says that none was found.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: >
+            Optional. Only fill this in if the user typed a Jira project key in
+            their message. Leave it empty otherwise.
+
+  # A page inside each Jira space, listed in the space's sidebar under Apps.
+  jira:projectPage:
+    - key: rd-claim-page
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: "R&D claim"
+
+  # Backend functions. handler format is <file in src>.<exported function>.
+  function:
+    - key: ping-function
+      handler: index.ping
+    - key: resolver
+      handler: index.handler
+
+# The UI Kit front end for the project page.
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+
+# Scopes the app asks for. Confluence ones are for the "Spike test" page only.
+permissions:
+  scopes:
+    - read:space:confluence
+    - write:page:confluence
+
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  # Jira must be on the site. Confluence is optional and connected separately.
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
+  id: ari:cloud:ecosystem::app/b49e093b-9924-4206-8922-97e4348c4d33

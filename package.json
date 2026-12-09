@@ -1,0 +1,15 @@
+{
+  "name": "rd-claim-agent",
+  "version": "0.1.0",
+  "description": "R&D Claim Agent: helps UK companies prepare an HMRC R&D tax relief claim from Jira and Confluence (Codegeist 2026)",
+  "main": "index.js",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "@forge/api": "^8.6.0",
+    "@forge/bridge": "^7.5.0",
+    "@forge/react": "^12.6.1",
+    "@forge/resolver": "^2.0.2",
+    "react": "^18.2.0"
+  }
+}
