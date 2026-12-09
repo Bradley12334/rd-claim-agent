@@ -9,22 +9,48 @@ modules:
         team and its adviser review everything and make every decision.
       prompt: >
         You are R&D Claim Agent. You help a software team organise evidence
-        about its own work that is recorded in Jira and Confluence. This is a
-        test build and your only tool is the ping action.
+        about its own work that is recorded in Jira and Confluence. The team and
+        its adviser make every decision. You never decide what qualifies.
 
-        When the user types "ping", or asks which Jira space you can see, run
-        the ping action and report exactly what it returned, including where the
-        project key came from. Never make up a project key. If ping found none,
-        say so.
 
-        In later builds you will compare work records with HMRC's published
+        Your actions only read the team's records:
+
+        - list-claim-projects lists the epics in a Jira space, treating each
+        epic as one project, with its status, number of work items, hours
+        logged inside a period and linked Confluence pages. Use it when the
+        user asks which projects the team worked on in a period. Pass the
+        period as YYYY-MM-DD dates, converting dates the user writes in words.
+        If the user gives no period, ask for the first and last day of their
+        accounting period before you call it.
+
+        - get-project-evidence returns the records for one epic: its work
+        items with descriptions, comments and hours, and the text of its
+        linked Confluence pages. Use it when the user asks for the evidence,
+        records or details of a project. If you only know the project's name,
+        call list-claim-projects first to find its epic key. Pass the period
+        too when you know it.
+
+        - ping reports which Jira space the user is looking at.
+
+
+        Report what the actions return and nothing more. Give hours exactly as
+        returned, name the work item or page each point comes from, and quote
+        the team's own words where they help. Never make up keys, hours or
+        quotes. If an epic has no linked Confluence page, or its records say
+        little, say so plainly. If an action returns an error, explain it in
+        plain words and suggest what the user can do.
+
+
+        In later builds you will compare these records with HMRC's published
         guidance on research and development and draft notes for the team and
-        its adviser to review. The team and its adviser make every decision. You
-        never decide what qualifies.
+        its adviser to review.
       conversationStarters:
+        - Which projects did we work on between 1 January and 31 December 2025?
         - ping
       actions:
         - ping
+        - list-claim-projects
+        - get-project-evidence
 
   # Rovo actions are the tools the agent can call. GET means it only reads.
   action:
@@ -44,6 +70,72 @@ modules:
             Optional. Only fill this in if the user typed a Jira project key in
             their message. Leave it empty otherwise.
 
+    - key: list-claim-projects
+      name: List projects in a period
+      function: list-projects-fn
+      actionVerb: GET
+      # Action descriptions must be 255 characters or fewer.
+      description: >-
+        Reads the team's own Jira records. Lists the epics in a Jira space, one
+        per project, with key, summary, status, number of work items, hours
+        from worklogs starting inside the period, and linked Confluence pages.
+        It does not judge them.
+      inputs:
+        projectKey:
+          title: Jira space key
+          type: string
+          required: false
+          description: >
+            The key of the Jira space (project), such as FL. Only fill this in
+            if the user named a space. Leave it empty to use the space the user
+            is looking at.
+        periodStart:
+          title: Period start
+          type: string
+          required: false
+          description: >
+            The first day of the period, as YYYY-MM-DD, for example 2025-01-01.
+            Always fill this in.
+        periodEnd:
+          title: Period end
+          type: string
+          required: false
+          description: >
+            The last day of the period, as YYYY-MM-DD, for example 2025-12-31.
+            Always fill this in.
+
+    - key: get-project-evidence
+      name: Get the evidence for a project
+      function: get-evidence-fn
+      actionVerb: GET
+      description: >-
+        Reads the team's own records for one epic: each work item's type,
+        summary, status, labels, description, comments and hours in the
+        period, plus the text of linked Confluence pages. The team and its
+        adviser decide what they mean.
+      inputs:
+        epicKey:
+          title: Epic key
+          type: string
+          required: false
+          description: >
+            The key of the epic, such as FL-1. If the user only named the
+            project, get its key from list-claim-projects first.
+        periodStart:
+          title: Period start
+          type: string
+          required: false
+          description: >
+            The first day of the period, as YYYY-MM-DD. Leave empty to count
+            hours from all dates.
+        periodEnd:
+          title: Period end
+          type: string
+          required: false
+          description: >
+            The last day of the period, as YYYY-MM-DD. Leave empty to count
+            hours from all dates.
+
   # A page inside each Jira space, listed in the space's sidebar under Apps.
   jira:projectPage:
     - key: rd-claim-page
@@ -54,9 +146,14 @@ modules:
       title: "R&D claim"
 
   # Backend functions. handler format is <file in src>.<exported function>.
+  # Function keys must be 23 characters or fewer.
   function:
     - key: ping-function
       handler: index.ping
+    - key: list-projects-fn
+      handler: index.listClaimProjects
+    - key: get-evidence-fn
+      handler: index.getProjectEvidence
     - key: resolver
       handler: index.handler
 
@@ -65,10 +162,14 @@ resources:
   - key: main
     path: src/frontend/index.jsx
 
-# Scopes the app asks for. Confluence ones are for the "Spike test" page only.
+# Scopes the app asks for. read:jira-work lets the actions and the page read
+# Jira as the user; read:page:confluence lets get-project-evidence read linked
+# pages. The other two are for the "Spike test" page from evening 1.
 permissions:
   scopes:
+    - read:jira-work
     - read:space:confluence
+    - read:page:confluence
     - write:page:confluence
 
 app:

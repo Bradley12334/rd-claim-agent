@@ -2,15 +2,25 @@
  * Front end for the "R&D claim" project page, built with UI Kit.
  *
  * UI Kit only renders components from @forge/react (no <div> or <p>).
- * The button calls the backend resolver "testConfluenceWrite" through invoke().
+ * When the page opens it calls the backend resolver "checkAccess" through
+ * invoke(), which asks for the user's permission if the app needs it.
+ * The button calls the resolver "testConfluenceWrite".
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import ForgeReconciler, { Text, LoadingButton, SectionMessage, Stack, Link, Code } from '@forge/react';
 import { invoke } from '@forge/bridge';
 
 const App = () => {
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState(null);
+  const [access, setAccess] = useState(null);
+
+  // Check once, when the page opens, that the app can read this Jira space as the user.
+  useEffect(() => {
+    invoke('checkAccess')
+      .then(setAccess)
+      .catch((err) => setAccess({ ok: false, error: String(err?.message || err) }));
+  }, []);
 
   // Runs the Confluence write test and keeps whatever comes back for display.
   const runTest = async () => {
@@ -27,6 +37,12 @@ const App = () => {
 
   return (
     <Stack space="space.200">
+      {access && access.ok && <Text>{`The R&D Claim Agent can read Jira space ${access.projectKey} as you.`}</Text>}
+      {access && !access.ok && (
+        <SectionMessage appearance="warning" title="The app can't read this space yet">
+          <Text>{access.error}</Text>
+        </SectionMessage>
+      )}
       <Text>
         Test build. The button creates a page called "Spike test" in Confluence space FL, to check
         that this app can write to Confluence from Jira.

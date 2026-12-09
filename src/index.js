@@ -1,16 +1,20 @@
 /**
  * Backend code for the R&D Claim Agent Forge app.
  *
- * Two things live here for now:
+ * What lives here:
  *   1. ping: a Rovo action the agent calls to show which Jira space it can see.
- *   2. handler: the resolver behind the "R&D claim" project page. It has one
- *      definition, testConfluenceWrite, used by the "Test Confluence write" button.
- *
- * Both are test code for evening 1 of the build plan. They prove the plumbing
- * works before the real actions are written.
+ *   2. listClaimProjects and getProjectEvidence: the Rovo actions that read the
+ *      team's records. Their code is in actions.js; they are re-exported here
+ *      because the manifest points every handler at this file.
+ *   3. handler: the resolver behind the "R&D claim" project page, with
+ *      checkAccess (run when the page opens) and testConfluenceWrite (the
+ *      "Test Confluence write" button, test code from evening 1).
  */
 import Resolver from '@forge/resolver';
 import api, { route, NeedsAuthenticationError } from '@forge/api';
+import { projectKeyFromContext } from './lib/projectKey.js';
+
+export { listClaimProjects, getProjectEvidence } from './actions.js';
 
 /* ------------------------------------------------------------------ */
 /* 1. Rovo action: ping                                                */
@@ -27,27 +31,16 @@ import api, { route, NeedsAuthenticationError } from '@forge/api';
  * turns it into a chat reply.
  */
 export async function ping(payload) {
-  const jira = payload?.context?.jira ?? {};
+  const context = payload?.context ?? {};
 
   // Log what Rovo actually sent, so `forge logs` shows it if the test fails.
-  console.log('ping: context keys =', JSON.stringify(Object.keys(payload?.context ?? {})));
-  console.log('ping: context.jira =', JSON.stringify(jira));
+  console.log('ping: context keys =', JSON.stringify(Object.keys(context)));
+  console.log('ping: context.jira =', JSON.stringify(context.jira ?? {}));
 
-  // Best source: the project key Rovo passes from the page the user is on.
-  if (jira.projectKey) {
-    return `Project key: ${jira.projectKey} (read from the page context).`;
-  }
-
-  // Next best: an issue key like FL-12 in the context, which starts with the project key.
-  if (jira.issueKey && jira.issueKey.includes('-')) {
-    return `Project key: ${jira.issueKey.split('-')[0]} (taken from issue ${jira.issueKey} in the page context).`;
-  }
-
-  // On a board or other space page Rovo sends the page address instead,
-  // for example .../jira/software/projects/FL/boards/179, so read the key from it.
-  const fromUrl = typeof jira.url === 'string' ? jira.url.match(/\/projects\/([A-Z][A-Z0-9_]*)(?=[\/?#]|$)/) : null;
-  if (fromUrl) {
-    return `Project key: ${fromUrl[1]} (read from the page address in the context).`;
+  // Best source: the page the user is on (project key, issue key or page address).
+  const found = projectKeyFromContext(context);
+  if (found) {
+    return `Project key: ${found.key} (${found.source}).`;
   }
 
   // Last resort: a key the user typed, which the agent passes as an input.
@@ -60,7 +53,7 @@ export async function ping(payload) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 2. Project page resolver: testConfluenceWrite                       */
+/* 3. Project page resolver: checkAccess and testConfluenceWrite       */
 /* ------------------------------------------------------------------ */
 
 // The Confluence space the test page goes into, and the page title.
@@ -68,6 +61,32 @@ const SPACE_KEY = 'FL';
 const PAGE_TITLE = 'Spike test';
 
 const resolver = new Resolver();
+
+/**
+ * Runs when the R&D claim page opens. Reads the Jira space as the signed-in
+ * user, which does two jobs: it shows the page can read Jira, and if the user
+ * hasn't yet allowed the app's newest permissions, the NeedsAuthenticationError
+ * it throws makes Forge show the "Allow access" prompt. The Rovo actions read
+ * as the user too, so allowing access here also lets the agent's actions work.
+ */
+resolver.define('checkAccess', async ({ context }) => {
+  const projectKey = context?.extension?.project?.key;
+  if (!projectKey) {
+    return { ok: false, error: 'This page did not receive a Jira space key.' };
+  }
+  try {
+    const res = await api.asUser().requestJira(route`/rest/api/3/project/${projectKey}`, {
+      headers: { Accept: 'application/json' },
+    });
+    return res.ok ? { ok: true, projectKey } : { ok: false, projectKey, error: `Jira answered with status ${res.status}.` };
+  } catch (err) {
+    // Missing consent must reach the platform, which then shows "Allow access".
+    if (err instanceof NeedsAuthenticationError) {
+      throw err;
+    }
+    return { ok: false, projectKey, error: describeError(err) };
+  }
+});
 
 /**
  * Creates a page called "Spike test" in Confluence space FL, using the
