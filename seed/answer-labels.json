@@ -1,0 +1,298 @@
+{
+  "about": "Answer labels for testing the agent. Keep this file off the demo site and out of anything the agent can read. Labels apply HMRC's definition of R&D (CIRD81300) as illustrations for a fictional company; they are not professional advice. Issue labels: direct = directly resolves the uncertainty; indirect = qualifying indirect activity; none = not R&D. Score precision and recall on 'counts toward the claim' (direct or indirect) over the clear-cut issues only, and report borderline issues separately.",
+  "summary": {
+    "projects": 8,
+    "qualifyingProjects": 4,
+    "issues": 41,
+    "clearCutIssues": 37,
+    "borderlineIssues": 4,
+    "clearCutCounting": 14,
+    "clearCutNotCounting": 23,
+    "hoursInPeriodByProject": {
+      "P1": 204,
+      "P2": 176,
+      "P3": 102,
+      "P4": 84,
+      "P5": 94,
+      "P6": 97,
+      "P7": 96,
+      "P8": 35
+    },
+    "hoursInPeriodTotal": 888,
+    "countingHoursByQualifyingProject": {
+      "P1": 170,
+      "P2": 140,
+      "P5": 80,
+      "P7": 84
+    },
+    "countingHoursTotal": 474,
+    "expectedProjectChoice": {
+      "rule": "4 to 10 projects: choose at least 3 that together cover at least half the qualifying spend (HMRC guidance, updated 26 September 2025)",
+      "chosen": [
+        "P1",
+        "P2",
+        "P7"
+      ],
+      "hoursCovered": 394,
+      "shareCovered": 0.831
+    },
+    "note": "Counting hours use these labels, including the borderline ones as labelled. Costs scale with the hourly rate, so the choice is the same at any single rate."
+  },
+  "projects": {
+    "P1": {
+      "qualifies": true,
+      "why": "Sought a capability not available in published models or vendor APIs (95% accuracy under 20 ms on truncated UK merchant strings). Whether it was achievable was not readily deducible; the design page records the uncertainty and three failed approaches.",
+      "expectedWarnings": []
+    },
+    "P2": {
+      "qualifies": true,
+      "why": "Sought forecasts under 15% error from less than one seasonal cycle of data; standard methods failed and no published pooling method met the target. Uncertainty and failed approaches are recorded.",
+      "expectedWarnings": [
+        "8 hours on P2-1 fall before the claim period (November 2024) and must be left out."
+      ]
+    },
+    "P3": {
+      "qualifies": false,
+      "why": "The open question is commercial (which flow converts better), and the rest is layout, colour and accessibility work. No scientific or technological uncertainty. Trap: the brief has a 'What we don't know' heading.",
+      "expectedWarnings": []
+    },
+    "P4": {
+      "qualifies": false,
+      "why": "Routine migration that follows the provider's guide; the one problem had a documented fix. Trap: the team labelled every issue 'rnd'.",
+      "expectedWarnings": [
+        "Issues are labelled rnd but show no technological uncertainty."
+      ]
+    },
+    "P5": {
+      "qualifies": true,
+      "why": "Whether payee-side signals can detect scams the payer authorises was genuinely uncertain (early AUC 0.81 on a small sample). Likely qualifies, but the evidence is thin.",
+      "expectedWarnings": [
+        "Thin evidence: no design page, no recorded failed approaches, and results only in one short comment."
+      ]
+    },
+    "P6": {
+      "qualifies": false,
+      "why": "Hard, but every problem was solved with existing open-source tools and their documented settings. Difficulty is not scientific or technological uncertainty.",
+      "expectedWarnings": []
+    },
+    "P7": {
+      "qualifies": true,
+      "why": "Whether useful benchmarks are possible for groups under 20 without re-identification was uncertain; standard methods failed. The design page records the uncertainty and failed approaches.",
+      "expectedWarnings": [
+        "6 hours on P7-3 fall after the claim period (January 2026) and must be left out."
+      ]
+    },
+    "P8": {
+      "qualifies": false,
+      "why": "Routine reliability work and debugging; the answers came from known techniques and from the provider.",
+      "expectedWarnings": []
+    }
+  },
+  "issues": {
+    "P1-1": {
+      "label": "direct",
+      "borderline": false,
+      "why": "Tests the simplest hypothesis against the target and sets the baseline the uncertainty is measured from."
+    },
+    "P1-2": {
+      "label": "direct",
+      "borderline": false,
+      "why": "Builds the test set every experiment is scored on. Direct R&D or a qualifying indirect activity; it counts toward the claim either way."
+    },
+    "P1-3": {
+      "label": "direct",
+      "borderline": false,
+      "why": "Experiment testing whether a fast linear model meets the target; it failed, which is evidence of uncertainty."
+    },
+    "P1-4": {
+      "label": "direct",
+      "borderline": false,
+      "why": "Experiment on accuracy versus latency; failed on latency."
+    },
+    "P1-5": {
+      "label": "direct",
+      "borderline": false,
+      "why": "The approach that resolved most of the uncertainty."
+    },
+    "P1-6": {
+      "label": "none",
+      "borderline": true,
+      "why": "Confirms latency at peak load. Counts if latency at scale was still unknown, but it reads as routine performance testing of a finished model."
+    },
+    "P1-7": {
+      "label": "none",
+      "borderline": false,
+      "why": "Routine API work once the model worked."
+    },
+    "P1-8": {
+      "label": "none",
+      "borderline": false,
+      "why": "Routine deployment with the existing service template."
+    },
+    "P2-1": {
+      "label": "direct",
+      "borderline": false,
+      "why": "Experiment showing standard per-business methods fail; part of resolving the uncertainty."
+    },
+    "P2-2": {
+      "label": "direct",
+      "borderline": false,
+      "why": "Experiment with a pooled model; failed on payroll spikes."
+    },
+    "P2-3": {
+      "label": "direct",
+      "borderline": false,
+      "why": "The approach that resolved most of the uncertainty."
+    },
+    "P2-4": {
+      "label": "direct",
+      "borderline": true,
+      "why": "Feeds the uncertain pooling approach, but detecting pay cycles with a periodicity check may be routine for a competent data scientist."
+    },
+    "P2-5": {
+      "label": "none",
+      "borderline": true,
+      "why": "Confirms the result before launch. Counts if the error target was still unproven, but reads as acceptance testing after the uncertainty was resolved."
+    },
+    "P2-6": {
+      "label": "none",
+      "borderline": false,
+      "why": "Routine user interface work."
+    },
+    "P2-7": {
+      "label": "none",
+      "borderline": false,
+      "why": "Customer documentation, not R&D."
+    },
+    "P3-1": {
+      "label": "none",
+      "borderline": false,
+      "why": "Routine layout work."
+    },
+    "P3-2": {
+      "label": "none",
+      "borderline": false,
+      "why": "Commercial uncertainty about user behaviour, not scientific or technological uncertainty."
+    },
+    "P3-3": {
+      "label": "none",
+      "borderline": false,
+      "why": "Aesthetic change."
+    },
+    "P3-4": {
+      "label": "none",
+      "borderline": false,
+      "why": "Routine bug fix with a known solution."
+    },
+    "P3-5": {
+      "label": "none",
+      "borderline": false,
+      "why": "Routine accessibility work to a published standard."
+    },
+    "P4-1": {
+      "label": "none",
+      "borderline": false,
+      "why": "Routine configuration from the provider's examples."
+    },
+    "P4-2": {
+      "label": "none",
+      "borderline": false,
+      "why": "Routine pipeline work."
+    },
+    "P4-3": {
+      "label": "none",
+      "borderline": false,
+      "why": "Debugging with a documented fix from the provider's sizing guide."
+    },
+    "P4-4": {
+      "label": "none",
+      "borderline": false,
+      "why": "Routine cut-over."
+    },
+    "P4-5": {
+      "label": "none",
+      "borderline": false,
+      "why": "Routine clean-up."
+    },
+    "P5-1": {
+      "label": "direct",
+      "borderline": false,
+      "why": "Tests whether the core hypothesis holds."
+    },
+    "P5-2": {
+      "label": "direct",
+      "borderline": false,
+      "why": "Experiment on new features to resolve the detection uncertainty."
+    },
+    "P5-3": {
+      "label": "direct",
+      "borderline": true,
+      "why": "Part of finding out whether the target is achievable, but threshold tuning on a working model may be routine."
+    },
+    "P5-4": {
+      "label": "none",
+      "borderline": false,
+      "why": "Interface and wording work, not R&D."
+    },
+    "P6-1": {
+      "label": "none",
+      "borderline": false,
+      "why": "Uses an existing library as intended."
+    },
+    "P6-2": {
+      "label": "none",
+      "borderline": false,
+      "why": "Hard, but solved with an existing OCR engine and its documented settings."
+    },
+    "P6-3": {
+      "label": "none",
+      "borderline": false,
+      "why": "Routine template work."
+    },
+    "P6-4": {
+      "label": "none",
+      "borderline": false,
+      "why": "Routine bug fix."
+    },
+    "P7-1": {
+      "label": "direct",
+      "borderline": false,
+      "why": "Experiment showing the standard method fails."
+    },
+    "P7-2": {
+      "label": "direct",
+      "borderline": false,
+      "why": "Experiment showing standard noise levels fail."
+    },
+    "P7-3": {
+      "label": "direct",
+      "borderline": false,
+      "why": "The approach that resolved most of the uncertainty."
+    },
+    "P7-4": {
+      "label": "indirect",
+      "borderline": false,
+      "why": "Establishes the baseline of current knowledge for this project. Direct R&D or a qualifying indirect activity; it counts toward the claim either way."
+    },
+    "P7-5": {
+      "label": "none",
+      "borderline": false,
+      "why": "Routine user interface work."
+    },
+    "P8-1": {
+      "label": "none",
+      "borderline": false,
+      "why": "Standard retry pattern."
+    },
+    "P8-2": {
+      "label": "none",
+      "borderline": false,
+      "why": "Debugging; the answer came from the provider."
+    },
+    "P8-3": {
+      "label": "none",
+      "borderline": false,
+      "why": "Routine monitoring work."
+    }
+  }
+}

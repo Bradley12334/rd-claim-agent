@@ -1,0 +1,989 @@
+{
+  "about": "Fictional sample data for the R&D Claim Agent demo. Fernhill Labs Ltd, its people, products and figures are invented. Not tax advice.",
+  "company": {
+    "name": "Fernhill Labs Ltd",
+    "description": "Fictional UK fintech, about 25 staff, selling cash-flow forecasting to small businesses using open banking data.",
+    "jiraProjectKey": "FL",
+    "confluenceSpaceKey": "FL",
+    "financeLead": "Grace Lin"
+  },
+  "claimPeriod": {
+    "start": "2025-01-01",
+    "end": "2025-12-31"
+  },
+  "defaultHourlyRateGBP": 45,
+  "defaultHourlyRateNote": "An assumed blended staff cost per hour for the demo, not a real figure.",
+  "people": [
+    {
+      "name": "Rory Bains",
+      "role": "CTO"
+    },
+    {
+      "name": "Priya Nair",
+      "role": "Machine learning engineer"
+    },
+    {
+      "name": "Tom Okafor",
+      "role": "Data scientist"
+    },
+    {
+      "name": "Ellie Marsh",
+      "role": "Backend engineer"
+    },
+    {
+      "name": "Hana Kowalski",
+      "role": "Backend engineer"
+    },
+    {
+      "name": "Jonah Reyes",
+      "role": "Platform engineer"
+    },
+    {
+      "name": "Sam Whitlock",
+      "role": "Product designer"
+    },
+    {
+      "name": "Grace Lin",
+      "role": "Finance lead"
+    }
+  ],
+  "projects": [
+    {
+      "ref": "P1",
+      "epic": {
+        "summary": "Real-time transaction categorisation",
+        "description": "Categorise every open banking transaction into one of 48 spending categories as it arrives, so forecasts can use spending patterns. Targets: at least 95% accuracy on UK merchant descriptions, and under 20 ms per transaction on our standard CPU nodes. Design notes: see the linked Confluence page.\n\nOwner: Priya Nair",
+        "labels": []
+      },
+      "page": {
+        "title": "Design: real-time transaction categorisation",
+        "storage": "<h2>Context</h2><p>Bank feeds from 41 UK banks send merchant descriptions cut to between 12 and 35 characters, with no shared format. Examples: TFL TRAVEL CH, CARD 1234 AMZNMKTP, SQ *THE COFFEE.</p><h2>What we did not know</h2><p>Whether any approach could reach 95% accuracy on these truncated strings while staying under 20 ms per transaction on CPU. Published merchant categorisation models we tried were trained on US card data and scored 71% to 84% on our labelled sample. Commercial categorisation APIs took 120 to 300 ms per call. None of our engineers could say in advance which approach, if any, would meet both limits.</p><h2>Approaches tried</h2><ul><li>Rules plus a merchant lookup table: 79.2% accuracy. Fails when the merchant name is cut short.</li><li>fastText classifier: 88.1% at 2 ms. Accuracy stopped improving with more data.</li><li>Six-layer transformer: 96.3%, but 85 ms at p95. Too slow.</li><li>Character-level tokeniser built for truncated strings, distilled into a four-layer model and quantised to int8: 95.6% at 14 ms.</li></ul><h2>Result</h2><p>Both targets met for 39 of 41 banks. Two banks that cut descriptions to 12 characters remain at 91%. Still open.</p>"
+      },
+      "issues": [
+        {
+          "ref": "P1-1",
+          "type": "Task",
+          "summary": "Spike: rules and merchant lookup baseline",
+          "description": "Build a categoriser from rules plus a merchant lookup table and score it on the labelled sample. The aim is to see how far simple matching gets us before we try models.\n\nOwner: Ellie Marsh",
+          "labels": [],
+          "comments": [
+            "Baseline is 79.2%. Most errors are merchant names the bank has cut short, like AMZNMKTP or SQ *. Rules alone won't reach 95%."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-02-03",
+              "hours": 8
+            },
+            {
+              "date": "2025-02-05",
+              "hours": 8
+            }
+          ]
+        },
+        {
+          "ref": "P1-2",
+          "type": "Task",
+          "summary": "Label 20,000 merchant descriptions for scoring",
+          "description": "Two people label a random sample of 20,000 descriptions from all 41 banks, and a third reviews disagreements. Every approach gets scored against this set.\n\nOwner: Tom Okafor",
+          "labels": [],
+          "comments": [
+            "Labellers agree on 93%. Most disagreements are marketplace payments that fit two categories."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-01-20",
+              "hours": 10
+            },
+            {
+              "date": "2025-01-27",
+              "hours": 10
+            },
+            {
+              "date": "2025-02-10",
+              "hours": 10
+            }
+          ]
+        },
+        {
+          "ref": "P1-3",
+          "type": "Task",
+          "summary": "fastText classifier experiment",
+          "description": "Train a fastText classifier on the labelled sample and measure accuracy and latency. Question: does a fast linear model get close enough to 95%?\n\nOwner: Priya Nair",
+          "labels": [],
+          "comments": [
+            "88.1% at 2 ms. Accuracy stops improving after about 12,000 examples, and the errors cluster on truncated names."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-02-17",
+              "hours": 12
+            },
+            {
+              "date": "2025-02-24",
+              "hours": 12
+            }
+          ]
+        },
+        {
+          "ref": "P1-4",
+          "type": "Task",
+          "summary": "Six-layer transformer experiment",
+          "description": "Fine-tune a small transformer to see whether accuracy can beat 95%, and what that costs in latency on CPU.\n\nOwner: Priya Nair",
+          "labels": [],
+          "comments": [
+            "96.3% accuracy, but 85 ms at p95 on our CPU nodes. Too slow for the 20 ms limit. Quantising alone only got it to 61 ms."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-03-03",
+              "hours": 16
+            },
+            {
+              "date": "2025-03-10",
+              "hours": 16
+            },
+            {
+              "date": "2025-03-12",
+              "hours": 8
+            }
+          ]
+        },
+        {
+          "ref": "P1-5",
+          "type": "Story",
+          "summary": "Character-level tokeniser and distilled model for truncated names",
+          "description": "Hypothesis: truncation breaks word-level tokens, so a character n-gram tokeniser plus distillation into a four-layer model might keep the accuracy at a fraction of the latency. Unknown whether accuracy survives distillation on strings this short.\n\nOwner: Priya Nair",
+          "labels": [],
+          "comments": [
+            "First distilled model: 93.4% at 11 ms. Below target.",
+            "With the character tokeniser and int8 quantisation: 95.6% at 14 ms. Two banks that cut names to 12 characters are still at 91%."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-03-17",
+              "hours": 16
+            },
+            {
+              "date": "2025-03-24",
+              "hours": 16
+            },
+            {
+              "date": "2025-03-31",
+              "hours": 16
+            },
+            {
+              "date": "2025-04-07",
+              "hours": 12
+            }
+          ]
+        },
+        {
+          "ref": "P1-6",
+          "type": "Task",
+          "summary": "Load test categorisation at 2,000 transactions a second",
+          "description": "Check the distilled model keeps p95 latency under 20 ms at peak load before we switch it on for all customers.\n\nOwner: Jonah Reyes",
+          "labels": [],
+          "comments": [
+            "p95 is 17 ms at 2,000 a second on four nodes. Passes."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-04-14",
+              "hours": 8
+            },
+            {
+              "date": "2025-04-15",
+              "hours": 4
+            }
+          ]
+        },
+        {
+          "ref": "P1-7",
+          "type": "Story",
+          "summary": "Return category in the transactions API",
+          "description": "Add the category and a confidence score to the transactions endpoint and update the public API docs.\n\nOwner: Ellie Marsh",
+          "labels": [],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-04-21",
+              "hours": 8
+            },
+            {
+              "date": "2025-04-22",
+              "hours": 4
+            }
+          ]
+        },
+        {
+          "ref": "P1-8",
+          "type": "Task",
+          "summary": "Deploy categorisation service to production",
+          "description": "Package the service with our standard service template: container, autoscaling, dashboards and alerts.\n\nOwner: Jonah Reyes",
+          "labels": [],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-04-28",
+              "hours": 10
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "P2",
+      "epic": {
+        "summary": "Forecasts for businesses with under 90 days of history",
+        "description": "Most new customers connect bank accounts with less than 90 days of transactions. Our 30-day forecast error on these accounts is 34% (mean absolute percentage error). Goal: under 15%. Design notes: see the linked Confluence page.\n\nOwner: Tom Okafor",
+        "labels": []
+      },
+      "page": {
+        "title": "Design: forecasting with short histories",
+        "storage": "<h2>Context</h2><p>New customers often have only 20 to 90 days of transactions. Our current per-business models need much longer histories and give 34% error on these accounts.</p><h2>What we did not know</h2><p>Whether a 30-day cash-flow forecast with under 15% error is possible from 20 to 90 days of data. Standard time-series methods need at least two seasonal cycles, and we have less than one. We found no published method for pooling information across small businesses with different industries and payment cycles that reached this error level.</p><h2>Approaches tried</h2><ul><li>ARIMA and Prophet fitted per business: 31% to 38% error. Both overfit with fewer than 60 data points.</li><li>One gradient-boosted model across all customers: 22% error. It misses payroll spikes because firms pay staff on different cycles.</li><li>Hierarchical Bayesian model pooling businesses by industry and payroll cycle: 13.8% error for businesses with 45 or more days of data, 19% below 45 days.</li></ul><h2>Still open</h2><p>Accounts with under 45 days of data. We do not yet know whether any pooling scheme gets them under 15%.</p>"
+      },
+      "issues": [
+        {
+          "ref": "P2-1",
+          "type": "Task",
+          "summary": "Benchmark ARIMA and Prophet on short histories",
+          "description": "Fit ARIMA and Prophet per business on accounts with 20 to 90 days of data and measure 30-day forecast error.\n\nOwner: Tom Okafor",
+          "labels": [],
+          "comments": [
+            "Error is 31% to 38%. Both overfit with fewer than 60 points. Per-business models won't get near 15%."
+          ],
+          "worklogs": [
+            {
+              "date": "2024-11-18",
+              "hours": 8
+            },
+            {
+              "date": "2025-01-08",
+              "hours": 12
+            }
+          ]
+        },
+        {
+          "ref": "P2-2",
+          "type": "Task",
+          "summary": "One gradient-boosted model across all customers",
+          "description": "Train a single model across every customer so short accounts can borrow patterns from long ones.\n\nOwner: Tom Okafor",
+          "labels": [],
+          "comments": [
+            "22% error. It misses payroll spikes: firms paying weekly, four-weekly and monthly get blended together."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-01-20",
+              "hours": 16
+            },
+            {
+              "date": "2025-02-03",
+              "hours": 16
+            }
+          ]
+        },
+        {
+          "ref": "P2-3",
+          "type": "Story",
+          "summary": "Hierarchical model pooling by industry and payroll cycle",
+          "description": "Build a hierarchical Bayesian model that pools businesses by industry and payroll cycle. Unknown whether pooling across industries helps or hurts accuracy for very short histories.\n\nOwner: Tom Okafor",
+          "labels": [],
+          "comments": [
+            "Pooling by industry alone made things worse for mixed-industry groups (24%).",
+            "Pooling by industry and payroll cycle: 13.8% at 45+ days, 19% below 45 days."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-02-17",
+              "hours": 16
+            },
+            {
+              "date": "2025-03-03",
+              "hours": 16
+            },
+            {
+              "date": "2025-03-17",
+              "hours": 16
+            },
+            {
+              "date": "2025-04-07",
+              "hours": 12
+            },
+            {
+              "date": "2025-04-14",
+              "hours": 10
+            }
+          ]
+        },
+        {
+          "ref": "P2-4",
+          "type": "Task",
+          "summary": "Detect payroll cycles from transaction timing",
+          "description": "Work out whether each business pays staff weekly, fortnightly, four-weekly or monthly from the timing of outgoing payments. The pooling model needs this as an input.\n\nOwner: Hana Kowalski",
+          "labels": [],
+          "comments": [
+            "A simple periodicity check gets 92% right for businesses with 3 or more pay runs. Under 3 pay runs we guess from the industry."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-02-24",
+              "hours": 10
+            },
+            {
+              "date": "2025-03-05",
+              "hours": 8
+            },
+            {
+              "date": "2025-03-12",
+              "hours": 8
+            }
+          ]
+        },
+        {
+          "ref": "P2-5",
+          "type": "Task",
+          "summary": "Backtest final model on 300 customers before launch",
+          "description": "Run the chosen model over 2024 data for 300 customers and check the error before we switch it on.\n\nOwner: Tom Okafor",
+          "labels": [],
+          "comments": [
+            "14.6% overall on accounts with 45+ days. Matches the design results."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-05-12",
+              "hours": 8
+            },
+            {
+              "date": "2025-05-14",
+              "hours": 6
+            }
+          ]
+        },
+        {
+          "ref": "P2-6",
+          "type": "Story",
+          "summary": "Forecast chart in the customer dashboard",
+          "description": "Show the 30-day forecast as a line with a shaded range on the dashboard home page.\n\nOwner: Sam Whitlock",
+          "labels": [],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-05-19",
+              "hours": 10
+            },
+            {
+              "date": "2025-05-26",
+              "hours": 8
+            }
+          ]
+        },
+        {
+          "ref": "P2-7",
+          "type": "Task",
+          "summary": "Help article: how accurate is my forecast?",
+          "description": "Write a customer help article explaining forecast ranges and why new accounts are less accurate.\n\nOwner: Sam Whitlock",
+          "labels": [],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-06-02",
+              "hours": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "P3",
+      "epic": {
+        "summary": "Dashboard redesign 2025",
+        "description": "Refresh the customer dashboard: new navigation, brand colours and a simpler onboarding flow. Success means activation going from 41% to 50%. Brief: see the linked Confluence page.\n\nOwner: Sam Whitlock",
+        "labels": []
+      },
+      "page": {
+        "title": "Brief: dashboard redesign 2025",
+        "storage": "<h2>Why</h2><p>Only 41% of new customers connect a bank account in their first week. In interviews, 12 customers said the dashboard feels busy and the first steps are unclear.</p><h2>What we don't know</h2><p>Which onboarding flow converts better: a guided checklist or a single connect-your-bank screen. We will run an A/B test for four weeks to find out.</p><h2>Design principles</h2><ul><li>One primary action per screen.</li><li>New brand palette and type scale.</li><li>Meet WCAG 2.2 AA.</li></ul><h2>Timeline</h2><p>March to May 2025.</p>"
+      },
+      "issues": [
+        {
+          "ref": "P3-1",
+          "type": "Story",
+          "summary": "New navigation and page layout",
+          "description": "Replace the side menu with a top bar and move the forecast to the first screen.\n\nOwner: Sam Whitlock",
+          "labels": [],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-03-10",
+              "hours": 16
+            },
+            {
+              "date": "2025-03-17",
+              "hours": 16
+            },
+            {
+              "date": "2025-03-24",
+              "hours": 8
+            }
+          ]
+        },
+        {
+          "ref": "P3-2",
+          "type": "Task",
+          "summary": "A/B test two onboarding flows",
+          "description": "We don't know which onboarding flow converts better. Run a four-week experiment: a guided checklist against a single connect-your-bank screen.\n\nOwner: Sam Whitlock",
+          "labels": [],
+          "comments": [
+            "The single screen won: 47% activation against 43%. Rolling it out."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-04-07",
+              "hours": 8
+            },
+            {
+              "date": "2025-05-05",
+              "hours": 8
+            }
+          ]
+        },
+        {
+          "ref": "P3-3",
+          "type": "Story",
+          "summary": "Apply new brand colours and type scale",
+          "description": "Update colour tokens and typography across the dashboard to match the new brand guide.\n\nOwner: Ellie Marsh",
+          "labels": [],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-03-31",
+              "hours": 12
+            },
+            {
+              "date": "2025-04-02",
+              "hours": 10
+            }
+          ]
+        },
+        {
+          "ref": "P3-4",
+          "type": "Bug",
+          "summary": "Charts render blank in Safari 17",
+          "description": "Forecast charts show an empty box in Safari 17.\n\nOwner: Ellie Marsh",
+          "labels": [],
+          "comments": [
+            "A known bug in our charting library. Fixed by upgrading to the patched version."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-04-09",
+              "hours": 6
+            }
+          ]
+        },
+        {
+          "ref": "P3-5",
+          "type": "Story",
+          "summary": "Accessibility fixes to WCAG 2.2 AA",
+          "description": "Fix the contrast, focus order and screen reader labels found in the accessibility audit.\n\nOwner: Ellie Marsh",
+          "labels": [],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-04-23",
+              "hours": 10
+            },
+            {
+              "date": "2025-04-30",
+              "hours": 8
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "P4",
+      "epic": {
+        "summary": "Move to managed Kubernetes in London",
+        "description": "Move all 14 services from self-managed virtual machines to our cloud provider's managed Kubernetes service in its London region, following the provider's migration guide. Runbook: see the linked Confluence page.\n\nOwner: Jonah Reyes",
+        "labels": [
+          "rnd"
+        ]
+      },
+      "page": {
+        "title": "Runbook: Kubernetes migration",
+        "storage": "<h2>Plan</h2><ol><li>Write Helm charts for each service.</li><li>Set up deployment pipelines to the new cluster.</li><li>Load test each service on the new cluster.</li><li>Move production traffic service by service, with rollback ready.</li><li>Shut down the old virtual machines.</li></ol><h2>Risks</h2><ul><li>Downtime during cut-over: move traffic at night, one service at a time.</li><li>Resource limits set too low: use the provider's sizing guide.</li></ul><h2>Reference</h2><p>The provider's migration guide and our existing service template.</p>"
+      },
+      "issues": [
+        {
+          "ref": "P4-1",
+          "type": "Task",
+          "summary": "Write Helm charts for 14 services",
+          "description": "One chart per service, based on the provider's examples.\n\nOwner: Jonah Reyes",
+          "labels": [
+            "rnd"
+          ],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-06-02",
+              "hours": 12
+            },
+            {
+              "date": "2025-06-09",
+              "hours": 12
+            },
+            {
+              "date": "2025-06-16",
+              "hours": 12
+            }
+          ]
+        },
+        {
+          "ref": "P4-2",
+          "type": "Task",
+          "summary": "Deployment pipelines for the new cluster",
+          "description": "Update CI/CD so every merge to main deploys to the new cluster.\n\nOwner: Jonah Reyes",
+          "labels": [
+            "rnd"
+          ],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-06-23",
+              "hours": 12
+            },
+            {
+              "date": "2025-06-25",
+              "hours": 8
+            }
+          ]
+        },
+        {
+          "ref": "P4-3",
+          "type": "Task",
+          "summary": "Investigate pods restarting under load",
+          "description": "Pods restart during the load test. Find out why before cut-over.\n\nOwner: Jonah Reyes",
+          "labels": [
+            "rnd"
+          ],
+          "comments": [
+            "Memory limits were too low. Raised them using the provider's sizing guide and the restarts stopped."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-07-01",
+              "hours": 8
+            },
+            {
+              "date": "2025-07-02",
+              "hours": 4
+            }
+          ]
+        },
+        {
+          "ref": "P4-4",
+          "type": "Task",
+          "summary": "Move production traffic to the new cluster",
+          "description": "Cut over one service at a time overnight, with rollback ready.\n\nOwner: Jonah Reyes",
+          "labels": [
+            "rnd"
+          ],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-07-14",
+              "hours": 10
+            }
+          ]
+        },
+        {
+          "ref": "P4-5",
+          "type": "Task",
+          "summary": "Shut down the old virtual machines",
+          "description": "Remove the old virtual machines and their monitoring once all traffic has moved.\n\nOwner: Jonah Reyes",
+          "labels": [
+            "rnd"
+          ],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-07-28",
+              "hours": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "P5",
+      "epic": {
+        "summary": "Scam payment warnings",
+        "description": "Warn customers before they pay a payee that looks like a scam. In authorised push payment scams the customer approves the payment themselves, so the signals used for card fraud don't apply.\n\nOwner: Priya Nair",
+        "labels": []
+      },
+      "page": null,
+      "issues": [
+        {
+          "ref": "P5-1",
+          "type": "Task",
+          "summary": "Spike: can payee account features predict scams?",
+          "description": "Unknown whether features of the receiving account, such as how new it is and how money flows in and out, can predict scams when the payer behaves normally.\n\nOwner: Priya Nair",
+          "labels": [],
+          "comments": [
+            "Early signal: AUC 0.81 on 600 labelled cases. Small sample, so not conclusive."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-07-07",
+              "hours": 12
+            },
+            {
+              "date": "2025-07-14",
+              "hours": 12
+            }
+          ]
+        },
+        {
+          "ref": "P5-2",
+          "type": "Story",
+          "summary": "Graph features from linked payee accounts",
+          "description": "Test whether links between payees, such as shared accounts and fast onward transfers, improve detection.\n\nOwner: Priya Nair",
+          "labels": [],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-07-28",
+              "hours": 16
+            },
+            {
+              "date": "2025-08-11",
+              "hours": 16
+            },
+            {
+              "date": "2025-08-18",
+              "hours": 8
+            }
+          ]
+        },
+        {
+          "ref": "P5-3",
+          "type": "Task",
+          "summary": "Keep false warnings under 1% of payments",
+          "description": "Find a threshold that keeps false warnings under 1% of payments while still catching most scams.\n\nOwner: Hana Kowalski",
+          "labels": [],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-09-01",
+              "hours": 8
+            },
+            {
+              "date": "2025-09-03",
+              "hours": 8
+            }
+          ]
+        },
+        {
+          "ref": "P5-4",
+          "type": "Story",
+          "summary": "Warning screen before payment",
+          "description": "Design and build the warning shown before a customer pays a risky payee, with the wording tested on five customers.\n\nOwner: Sam Whitlock",
+          "labels": [],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-09-15",
+              "hours": 8
+            },
+            {
+              "date": "2025-09-17",
+              "hours": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "P6",
+      "epic": {
+        "summary": "Import PDF bank statements",
+        "description": "Let customers upload PDF bank statements for banks without open banking feeds. Approach: see the linked Confluence page.\n\nOwner: Hana Kowalski",
+        "labels": []
+      },
+      "page": {
+        "title": "Approach: PDF statement import",
+        "storage": "<h2>Approach</h2><p>Use an open-source PDF table extraction library for digital statements, and an open-source OCR engine for scanned ones. Build a template for each bank's layout.</p><h2>Hard parts</h2><ul><li>23 banks use different column layouts.</li><li>Tables run across pages and repeat their headers.</li><li>Some banks mark credits and debits with CR and DR suffixes instead of signs.</li><li>Scanned statements are often skewed or low contrast.</li></ul><h2>How we solved them</h2><p>Per-bank templates, header de-duplication, a suffix parser, and the deskew and contrast steps recommended in the OCR engine's documentation. On our test set of 400 statements, 99.1% of rows are read correctly from digital PDFs and 97% from scans.</p>"
+      },
+      "issues": [
+        {
+          "ref": "P6-1",
+          "type": "Story",
+          "summary": "Extract tables from digital PDFs",
+          "description": "Pull transaction rows out of digital PDF statements with the open-source table extractor.\n\nOwner: Hana Kowalski",
+          "labels": [],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-04-07",
+              "hours": 12
+            },
+            {
+              "date": "2025-04-14",
+              "hours": 10
+            },
+            {
+              "date": "2025-04-16",
+              "hours": 8
+            }
+          ]
+        },
+        {
+          "ref": "P6-2",
+          "type": "Story",
+          "summary": "OCR for scanned statements",
+          "description": "Read scanned statements with an open-source OCR engine and tune the page preprocessing.\n\nOwner: Hana Kowalski",
+          "labels": [],
+          "comments": [
+            "Accuracy was poor at first, about 80% of rows. The deskew and contrast steps from the OCR docs brought it to 97%."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-04-28",
+              "hours": 12
+            },
+            {
+              "date": "2025-05-05",
+              "hours": 10
+            },
+            {
+              "date": "2025-05-07",
+              "hours": 6
+            }
+          ]
+        },
+        {
+          "ref": "P6-3",
+          "type": "Task",
+          "summary": "Templates for 23 bank layouts",
+          "description": "Write and test one layout template per bank.\n\nOwner: Ellie Marsh",
+          "labels": [],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-05-12",
+              "hours": 12
+            },
+            {
+              "date": "2025-05-19",
+              "hours": 12
+            },
+            {
+              "date": "2025-05-26",
+              "hours": 10
+            }
+          ]
+        },
+        {
+          "ref": "P6-4",
+          "type": "Bug",
+          "summary": "CR amounts parsed as debits",
+          "description": "Amounts with a CR suffix come through as debits for two banks.\n\nOwner: Ellie Marsh",
+          "labels": [],
+          "comments": [
+            "The suffix parser now handles CR and DR. Added tests."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-06-04",
+              "hours": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "P7",
+      "epic": {
+        "summary": "Peer spending benchmarks that expose no one's data",
+        "description": "Show each business how its spending compares with similar firms, without revealing any single firm's figures. Design notes: see the linked Confluence page.\n\nOwner: Tom Okafor",
+        "labels": []
+      },
+      "page": {
+        "title": "Design: privacy-preserving spending benchmarks",
+        "storage": "<h2>Context</h2><p>Customers want to compare their spending with similar businesses. Peer groups (same industry, size and region) often have fewer than 20 firms.</p><h2>What we did not know</h2><p>Whether benchmarks can stay useful for groups of fewer than 20 firms without letting anyone work out a single firm's figures. With our data, k-anonymity needed groups of 50 or more to stop re-identification. Differential privacy at the noise levels recommended in the literature made small-group medians useless, with errors of about 40%.</p><h2>Approaches tried</h2><ul><li>k-anonymity: failed. Our re-identification test recovered 31% of firms in groups under 50.</li><li>Differential privacy with standard noise: about 40% error for groups under 20.</li><li>Noise calibrated to each group's spread, plus merging neighbouring groups: about 9% error for groups of 12 or more, and the re-identification test recovered no firms.</li></ul><h2>Still open</h2><p>Groups under 12 firms. We show no benchmark for them yet.</p>"
+      },
+      "issues": [
+        {
+          "ref": "P7-1",
+          "type": "Task",
+          "summary": "Re-identification test on k-anonymised benchmarks",
+          "description": "Attack our own k-anonymised benchmarks to see how many firms can be identified.\n\nOwner: Tom Okafor",
+          "labels": [],
+          "comments": [
+            "31% of firms recovered in groups under 50. k-anonymity is not enough for our group sizes."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-08-04",
+              "hours": 10
+            },
+            {
+              "date": "2025-08-06",
+              "hours": 8
+            }
+          ]
+        },
+        {
+          "ref": "P7-2",
+          "type": "Task",
+          "summary": "Differential privacy prototype with standard noise",
+          "description": "Add Laplace noise at the levels recommended in the literature and measure how useful small-group medians stay.\n\nOwner: Tom Okafor",
+          "labels": [],
+          "comments": [
+            "Around 40% error for groups under 20. Unusable at this noise level."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-08-18",
+              "hours": 12
+            },
+            {
+              "date": "2025-08-25",
+              "hours": 10
+            }
+          ]
+        },
+        {
+          "ref": "P7-3",
+          "type": "Story",
+          "summary": "Noise calibrated to group spread, with group merging",
+          "description": "Hypothesis: noise scaled to each group's spread, plus merging neighbouring groups, keeps small-group benchmarks useful without re-identification.\n\nOwner: Tom Okafor",
+          "labels": [],
+          "comments": [
+            "About 9% error for groups of 12 or more. The re-identification test recovers no firms.",
+            "Groups under 12 are still too noisy. Parked."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-09-08",
+              "hours": 12
+            },
+            {
+              "date": "2025-09-15",
+              "hours": 12
+            },
+            {
+              "date": "2025-10-06",
+              "hours": 10
+            },
+            {
+              "date": "2026-01-12",
+              "hours": 6
+            }
+          ]
+        },
+        {
+          "ref": "P7-4",
+          "type": "Task",
+          "summary": "Literature review: differential privacy for small groups",
+          "description": "Read and summarise published work on differential privacy for small groups before choosing an approach.\n\nOwner: Tom Okafor",
+          "labels": [],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-07-28",
+              "hours": 10
+            }
+          ]
+        },
+        {
+          "ref": "P7-5",
+          "type": "Story",
+          "summary": "Benchmark cards in the dashboard",
+          "description": "Show each benchmark as a card with the business's figure against the peer median.\n\nOwner: Sam Whitlock",
+          "labels": [],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-10-20",
+              "hours": 8
+            },
+            {
+              "date": "2025-10-22",
+              "hours": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "ref": "P8",
+      "epic": {
+        "summary": "Fewer failed bank connections",
+        "description": "Cut failed bank connections from 6% to under 2%.\n\nOwner: Hana Kowalski",
+        "labels": []
+      },
+      "page": null,
+      "issues": [
+        {
+          "ref": "P8-1",
+          "type": "Task",
+          "summary": "Retry with backoff on provider timeouts",
+          "description": "Add retries with exponential backoff when the open banking provider times out.\n\nOwner: Hana Kowalski",
+          "labels": [],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-10-13",
+              "hours": 8
+            },
+            {
+              "date": "2025-10-15",
+              "hours": 6
+            }
+          ]
+        },
+        {
+          "ref": "P8-2",
+          "type": "Task",
+          "summary": "Investigate consents expiring early for three banks",
+          "description": "Consents expire after 30 days for three banks instead of 90. Find out why.\n\nOwner: Hana Kowalski",
+          "labels": [],
+          "comments": [
+            "These banks still follow an older version of the standard, and the provider confirmed it. Added a re-consent prompt at day 25."
+          ],
+          "worklogs": [
+            {
+              "date": "2025-11-03",
+              "hours": 5
+            },
+            {
+              "date": "2025-11-05",
+              "hours": 4
+            }
+          ]
+        },
+        {
+          "ref": "P8-3",
+          "type": "Task",
+          "summary": "Connection health dashboard",
+          "description": "A dashboard of connection success by bank, with an alert when any bank drops below 95%.\n\nOwner: Jonah Reyes",
+          "labels": [],
+          "comments": [],
+          "worklogs": [
+            {
+              "date": "2025-11-17",
+              "hours": 8
+            },
+            {
+              "date": "2025-11-19",
+              "hours": 4
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

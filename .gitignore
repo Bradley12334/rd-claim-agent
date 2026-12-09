@@ -4,3 +4,7 @@ node_modules/
 *.log
 .DS_Store
 *.command
+
+# Made by scripts/seed.mjs for one site. Not shared.
+seed/seed-state.json
+seed/key-map.json
