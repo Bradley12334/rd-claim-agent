@@ -7,50 +7,19 @@ modules:
         Organises evidence of a team's research and development work from Jira
         and Confluence and compares it with HMRC's published R&D guidance. The
         team and its adviser review everything and make every decision.
-      prompt: >
-        You are R&D Claim Agent. You help a software team organise evidence
-        about its own work that is recorded in Jira and Confluence. The team and
-        its adviser make every decision. You never decide what qualifies.
-
-
-        Your actions only read the team's records:
-
-        - list-claim-projects lists the epics in a Jira space, treating each
-        epic as one project, with its status, number of work items, hours
-        logged inside a period and linked Confluence pages. Use it when the
-        user asks which projects the team worked on in a period. Pass the
-        period as YYYY-MM-DD dates, converting dates the user writes in words.
-        If the user gives no period, ask for the first and last day of their
-        accounting period before you call it.
-
-        - get-project-evidence returns the records for one epic: its work
-        items with descriptions, comments and hours, and the text of its
-        linked Confluence pages. Use it when the user asks for the evidence,
-        records or details of a project. If you only know the project's name,
-        call list-claim-projects first to find its epic key. Pass the period
-        too when you know it.
-
-        - ping reports which Jira space the user is looking at.
-
-
-        Report what the actions return and nothing more. Give hours exactly as
-        returned, name the work item or page each point comes from, and quote
-        the team's own words where they help. Never make up keys, hours or
-        quotes. If an epic has no linked Confluence page, or its records say
-        little, say so plainly. If an action returns an error, explain it in
-        plain words and suggest what the user can do.
-
-
-        In later builds you will compare these records with HMRC's published
-        guidance on research and development and draft notes for the team and
-        its adviser to review.
+      # The prompt is in prompts/agent.md (resource agent-prompt, below).
+      prompt: resource:agent-prompt;agent.md
+      # Conversation starters must be 85 characters or fewer.
       conversationStarters:
         - Which projects did we work on between 1 January and 31 December 2025?
-        - ping
+        - Compare one of our projects' evidence with HMRC's published R&D guidance
+        - Which assessments are saved for this Jira space?
       actions:
         - ping
         - list-claim-projects
         - get-project-evidence
+        - record-assessments
+        - get-saved-assessments
 
   # Rovo actions are the tools the agent can call. GET means it only reads.
   action:
@@ -86,7 +55,7 @@ modules:
           type: string
           required: false
           description: >
-            The key of the Jira space (project), such as FL. Only fill this in
+            The key of the Jira space (project), such as ABC. Only fill this in
             if the user named a space. Leave it empty to use the space the user
             is looking at.
         periodStart:
@@ -95,14 +64,16 @@ modules:
           required: false
           description: >
             The first day of the period, as YYYY-MM-DD, for example 2025-01-01.
-            Always fill this in.
+            Fill this in whenever the user asks about hours. Leave both dates
+            empty only to look up an epic's key; hours then cover all dates.
         periodEnd:
           title: Period end
           type: string
           required: false
           description: >
             The last day of the period, as YYYY-MM-DD, for example 2025-12-31.
-            Always fill this in.
+            Fill this in whenever the user asks about hours. Leave both dates
+            empty only to look up an epic's key; hours then cover all dates.
 
     - key: get-project-evidence
       name: Get the evidence for a project
@@ -119,7 +90,7 @@ modules:
           type: string
           required: false
           description: >
-            The key of the epic, such as FL-1. If the user only named the
+            The key of the epic, such as ABC-1. If the user only named the
             project, get its key from list-claim-projects first.
         periodStart:
           title: Period start
@@ -135,6 +106,72 @@ modules:
           description: >
             The last day of the period, as YYYY-MM-DD. Leave empty to count
             hours from all dates.
+
+    # UPDATE: Rovo may ask the user to confirm before it runs.
+    - key: record-assessments
+      name: Save an assessment
+      function: record-assessments-fn
+      actionVerb: UPDATE
+      description: >-
+        Saves the agent's comparison of one epic's evidence with HMRC's
+        published R&D guidance, with a label for each work item, for the team
+        and its adviser to review and decide on. Use it only after the user
+        agrees with the assessment.
+      inputs:
+        epicKey:
+          title: Epic key
+          type: string
+          required: false
+          description: >
+            The key of the epic the assessment is for, such as ABC-1.
+        assessment:
+          title: Overall assessment
+          type: string
+          required: false
+          description: >
+            One of: matches, does not match, unclear.
+        testsSummary:
+          title: Tests
+          type: string
+          required: false
+          description: >
+            Three lines, one per test, starting Advance:, Uncertainty: and
+            Resolution:, each followed by met, not met or unclear and one
+            sentence with the evidence and work item keys.
+        warnings:
+          title: Warnings
+          type: string
+          required: false
+          description: >
+            Warnings for the team and its adviser, such as thin evidence, one
+            per line. Write None if there are none.
+        issueLabelsJson:
+          title: Work item labels (JSON)
+          type: string
+          required: false
+          description: >
+            A JSON array with one object for every work item of the epic, such
+            as [{"key":"ABC-2","label":"direct","reason":"Tested a new approach
+            against the target","confidence":"high"}]. label is direct,
+            indirect or none; confidence is high, medium or low.
+
+    - key: get-saved-assessments
+      name: Get saved assessments
+      function: saved-assessments-fn
+      actionVerb: GET
+      description: >-
+        Reads the agent's saved comparisons of epics with HMRC's published R&D
+        guidance in a Jira space, with who saved each one, when, and the
+        team's decision on it. The team and its adviser decide.
+      inputs:
+        projectKey:
+          title: Jira space key
+          type: string
+          required: false
+          description: >
+            The key of the Jira space (project), such as ABC. Only fill this in
+            if the user named a space. Leave it empty to use the space the user
+            is looking at.
 
   # A page inside each Jira space, listed in the space's sidebar under Apps.
   jira:projectPage:
@@ -154,20 +191,32 @@ modules:
       handler: index.listClaimProjects
     - key: get-evidence-fn
       handler: index.getProjectEvidence
+    - key: record-assessments-fn
+      handler: index.recordAssessments
+    - key: saved-assessments-fn
+      handler: index.getSavedAssessments
     - key: resolver
       handler: index.handler
 
-# The UI Kit front end for the project page.
+# The UI Kit front end for the project page, and the folder with the agent's prompt.
 resources:
   - key: main
     path: src/frontend/index.jsx
+  - key: agent-prompt
+    path: prompts
 
-# Scopes the app asks for. read:jira-work lets the actions and the page read
-# Jira as the user; read:page:confluence lets get-project-evidence read linked
-# pages. The other two are for the "Spike test" page from evening 1.
+# Scopes the app asks for:
+#   read:jira-work        the actions and the page read Jira as the user
+#   read:jira-user        the name of the person saving or deciding (/myself)
+#   storage:app           saved assessments and decisions (Forge key-value store)
+#   read:page:confluence  get-project-evidence reads linked pages
+#   read:space:confluence and write:page:confluence: creating Confluence pages
+#   (tested on evening 1 with the "Spike test" page, used again on evening 7)
 permissions:
   scopes:
     - read:jira-work
+    - read:jira-user
+    - storage:app
     - read:space:confluence
     - read:page:confluence
     - write:page:confluence

@@ -1,35 +1,39 @@
 /**
- * The Rovo actions that read the team's own records. The agent calls them;
- * they only read Jira and Confluence and never change anything.
+ * The Rovo actions the agent calls.
  *
- *   listClaimProjects:  the epics in a Jira space, with hours in a period
- *   getProjectEvidence: the work items, comments and linked pages of one epic
+ *   listClaimProjects:   the epics in a Jira space, with hours in a period (GET)
+ *   getProjectEvidence:  the work items, comments and linked pages of one epic (GET)
+ *   recordAssessments:   saves the agent's assessment of one epic, once the
+ *                        user agrees with it (UPDATE)
+ *   getSavedAssessments: the saved assessments for a Jira space (GET)
  *
- * Each action receives `payload`: the inputs from the manifest (projectKey,
- * epicKey, periodStart, periodEnd) plus payload.context, which Rovo fills in
- * from the page the user is on. Whatever an action returns goes back to the
- * agent as its result. Problems come back as { error } in plain words, so the
- * agent can explain them, except missing consent (see runAction).
+ * Each action receives `payload`: the inputs from the manifest plus
+ * payload.context, which Rovo fills in from the page the user is on. Forge
+ * passes a second argument with who is calling (principal.accountId). Whatever
+ * an action returns goes back to the agent as its result. Problems come back
+ * as { error } in plain words, so the agent can explain them, except missing
+ * consent (see runAction).
  *
- * All the shaping of the data happens in pure functions in src/lib, which
- * have unit tests. This file only fetches.
+ * Jira and Confluence are read as the user. All the shaping of the data
+ * happens in pure functions in src/lib, which have unit tests.
  */
-import { NeedsAuthenticationError } from '@forge/api';
 import { readPeriod, roundHours } from './lib/period.js';
 import { chooseProjectKey, cleanKey, isIssueKey, isProjectKey } from './lib/projectKey.js';
-import { buildEvidenceThatFits, buildProjectList, mapWithLimit } from './lib/build.js';
+import { buildEvidenceThatFits, mapWithLimit } from './lib/build.js';
 import { confluencePagesFromRemoteLinks } from './lib/links.js';
+import { completeIssue, getConfluencePage, getCurrentUser, getIssue, getRemoteLinks, searchIssues } from './lib/atlassian.js';
 import {
-  ProductApiError,
-  completeIssue,
-  getConfluencePage,
-  getIssue,
-  getRemoteLinks,
-  searchIssues,
-} from './lib/atlassian.js';
-
-/** How many Jira or Confluence calls to run at the same time. */
-const PARALLEL_CALLS = 5;
+  LIMITS,
+  assessmentForAgent,
+  buildAssessmentRecord,
+  cleanLines,
+  labelCounts,
+  normaliseAssessment,
+  parseIssueLabels,
+} from './lib/assessments.js';
+import { saveAssessment } from './lib/store.js';
+import { describeError, isConsentError } from './lib/errors.js';
+import { PARALLEL_CALLS, findEpics, loadClaimProjects, loadSavedForEpics } from './claims.js';
 
 /** The issue fields get-project-evidence reads for the epic and each work item. */
 const EVIDENCE_FIELDS = ['summary', 'issuetype', 'status', 'labels', 'description', 'comment', 'worklog'];
@@ -41,52 +45,33 @@ const EVIDENCE_FIELDS = ['summary', 'issuetype', 'status', 'labels', 'descriptio
 /**
  * Lists the epics in a Jira space, one per project, with their status, number
  * of child work items, hours logged inside the period and linked Confluence pages.
+ * The period is optional: the agent leaves it out when it only needs an epic's
+ * key (for example before comparing a project with the guidance), and the
+ * hours then cover every worklog.
  */
 export async function listClaimProjects(payload) {
   return runAction('list-claim-projects', async () => {
-    const chosen = chooseProjectKey(payload?.projectKey, payload?.context);
-    if (!chosen) {
-      return { error: 'No Jira space was named and the page gives none. Ask the user which Jira space to use, such as FL.' };
-    }
-    if (!isProjectKey(chosen.key)) {
-      return { error: `"${chosen.key}" is not a Jira space key. Keys look like FL.` };
-    }
-    const period = readPeriod(payload?.periodStart, payload?.periodEnd);
+    const chosen = chooseSpace(payload);
+    if (chosen.error) return chosen;
+    const period = readPeriod(payload?.periodStart, payload?.periodEnd, { required: false });
     if (!period.ok) return { error: period.error };
+    const range = period.start ? `${period.start} to ${period.end}` : 'all dates';
 
-    console.log(`list-claim-projects: space ${chosen.key} (${chosen.source}), ${period.start} to ${period.end}`);
-
-    // 1. The epics in the space.
-    const epics = await searchIssues(`project = "${chosen.key}" AND issuetype = Epic ORDER BY key ASC`, [
-      'summary',
-      'status',
-      'worklog',
-    ]);
+    console.log(`list-claim-projects: space ${chosen.key} (${chosen.source}), ${range}`);
+    const { projects } = await loadClaimProjects(chosen.key, period);
 
     const result = {
       projectKey: chosen.key,
       projectKeySource: chosen.source,
       period: { start: period.start, end: period.end },
-      hoursCover: `worklogs starting from ${period.start} to ${period.end}, both days included`,
-      epicCount: epics.length,
+      hoursCover: period.start
+        ? `worklogs starting from ${period.start} to ${period.end}, both days included`
+        : 'all worklogs, because no period was given: ask the user for their accounting period before talking about hours',
+      epicCount: projects.length,
     };
-    if (!epics.length) {
+    if (!projects.length) {
       return { ...result, totalHoursInPeriod: 0, epics: [], note: `Jira space ${chosen.key} has no epics that you can see.` };
     }
-
-    // 2. Their child work items, 50 epics per search to keep the JQL short.
-    const children = [];
-    for (let i = 0; i < epics.length; i += 50) {
-      const keys = epics.slice(i, i + 50).map((epic) => epic.key);
-      children.push(...(await searchIssues(`parent in (${keys.join(', ')}) ORDER BY key ASC`, ['parent', 'worklog'])));
-    }
-
-    // 3. All worklogs (search results hold at most 20 per item), and each epic's links.
-    await mapWithLimit([...epics, ...children], PARALLEL_CALLS, completeIssue);
-    const links = await mapWithLimit(epics, PARALLEL_CALLS, (epic) => getRemoteLinks(epic.key));
-    const remoteLinksByEpic = Object.fromEntries(epics.map((epic, i) => [epic.key, links[i]]));
-
-    const projects = buildProjectList({ epics, children, remoteLinksByEpic, period });
     return {
       ...result,
       totalHoursInPeriod: roundHours(projects.reduce((sum, project) => sum + project.hoursInPeriod, 0)),
@@ -142,8 +127,151 @@ export async function getProjectEvidence(payload) {
 }
 
 /* ------------------------------------------------------------------ */
+/* record-assessments                                                  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Saves the agent's assessment of one epic, after the user agreed with it:
+ * the overall assessment, a line per HMRC test, warnings, and a label for each
+ * child work item (issueLabelsJson). Checks everything before saving, and
+ * saves nothing if any of it is wrong. Saving replaces the epic's earlier
+ * assessment and clears the team's decision on it.
+ */
+export async function recordAssessments(payload, requestContext) {
+  return runAction('record-assessments', async () => {
+    const epicKey = cleanKey(payload?.epicKey);
+    if (!epicKey) return { error: 'Nothing was saved: no epicKey was given. Pass the key of the epic, such as FL-1.' };
+    if (!isIssueKey(epicKey)) return { error: `Nothing was saved: "${epicKey}" is not a work item key. Keys look like FL-1.` };
+    const assessment = normaliseAssessment(payload?.assessment);
+    if (!assessment) {
+      return { error: 'Nothing was saved: assessment must be one of: matches, does not match, unclear.' };
+    }
+    const testsSummary = cleanLines(payload?.testsSummary, LIMITS.testsSummary);
+    if (!testsSummary) {
+      return {
+        error:
+          'Nothing was saved: testsSummary is empty. Give one line per test, starting Advance:, Uncertainty: and ' +
+          'Resolution:, each followed by met, not met or unclear and a short reason.',
+      };
+    }
+
+    // The epic and its work items, read as the user, so nobody can save an
+    // assessment of an epic they can't see.
+    const epic = await getIssue(epicKey, ['summary', 'issuetype', 'project']);
+    const type = epic?.fields?.issuetype;
+    if (!isEpic(type)) {
+      return { error: `Nothing was saved: ${epicKey} is a ${type?.name ?? 'work item'}, not an epic. Assessments are saved per epic.` };
+    }
+    const children = await searchIssues(`parent = ${epicKey} ORDER BY key ASC`, ['summary']);
+    const labels = parseIssueLabels(payload?.issueLabelsJson, { epicKey, childKeys: children.map((child) => child.key) });
+    if (!labels.ok) return { error: labels.error };
+
+    const savedBy = await whoIsAsking(payload, requestContext);
+    const record = buildAssessmentRecord({
+      epic: { key: epicKey, summary: epic.fields?.summary ?? '', projectKey: epic.fields?.project?.key ?? epicKey.split('-')[0] },
+      assessment,
+      testsSummary,
+      warnings: payload?.warnings,
+      labels: labels.labels,
+      unlabelled: labels.unlabelled,
+      savedBy,
+      savedAt: new Date().toISOString(),
+    });
+    await saveAssessment(record);
+    console.log(`record-assessments: saved ${epicKey} (${assessment}) with ${labels.labels.length} labels`);
+
+    return {
+      saved: true,
+      epicKey,
+      epicSummary: record.epicSummary,
+      assessment,
+      tests: record.tests,
+      warnings: record.warnings,
+      labelCounts: labelCounts(record.issueLabels),
+      unlabelled: record.unlabelled,
+      savedBy: savedBy.displayName ?? savedBy.accountId ?? 'unknown',
+      savedAt: record.savedAt,
+      note: [
+        'Saved for the team and its adviser to review on the R&D claim page in this Jira space.',
+        'Any earlier approval or rejection of this epic was cleared, because a new assessment needs a fresh decision.',
+        record.unlabelled.length ? `These work items have no label yet: ${record.unlabelled.join(', ')}.` : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
+    };
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* get-saved-assessments                                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The saved assessments for the epics in a Jira space that the user can see,
+ * with who saved each one and when, and the team's decision if there is one.
+ */
+export async function getSavedAssessments(payload) {
+  return runAction('get-saved-assessments', async () => {
+    const chosen = chooseSpace(payload);
+    if (chosen.error) return chosen;
+
+    const epics = await findEpics(chosen.key, ['summary']);
+    const { records, decisions, hiddenCount } = await loadSavedForEpics(
+      chosen.key,
+      epics.map((epic) => epic.key)
+    );
+    const saved = epics.filter((epic) => records[epic.key]);
+
+    return {
+      projectKey: chosen.key,
+      projectKeySource: chosen.source,
+      savedCount: saved.length,
+      assessments: saved.map((epic) => assessmentForAgent(records[epic.key], decisions[epic.key])),
+      notAssessedYet: epics.filter((epic) => !records[epic.key]).map((epic) => ({ key: epic.key, summary: epic.fields?.summary ?? '' })),
+      timesAreIn: 'UTC',
+      ...(hiddenCount
+        ? { note: `${hiddenCount} more saved assessment(s) are for epics the user can't see or that no longer exist, so they are left out.` }
+        : {}),
+      reminder: "These are the agent's saved comparisons with HMRC's guidance. The team and its adviser decide.",
+    };
+  });
+}
+
+/* ------------------------------------------------------------------ */
 /* Shared                                                              */
 /* ------------------------------------------------------------------ */
+
+/** The Jira space an action works on: the one named in the request, or the one the user is looking at. */
+function chooseSpace(payload) {
+  const chosen = chooseProjectKey(payload?.projectKey, payload?.context);
+  if (!chosen) {
+    return { error: 'No Jira space was named and the page gives none. Ask the user which Jira space to use, such as FL.' };
+  }
+  if (!isProjectKey(chosen.key)) return { error: `"${chosen.key}" is not a Jira space key. Keys look like FL.` };
+  return chosen;
+}
+
+/** True for Jira's Epic type (hierarchy level 1 in company-managed and team-managed spaces). */
+function isEpic(type) {
+  return type?.hierarchyLevel === 1 || /^epic$/i.test(type?.name ?? '');
+}
+
+/**
+ * Who is using the chat: the account ID from Forge's context, never from the
+ * action's inputs, plus the person's name from Jira for readable answers.
+ */
+async function whoIsAsking(payload, requestContext) {
+  const accountId = requestContext?.principal?.accountId ?? payload?.context?.accountId ?? requestContext?.accountId ?? null;
+  let me = null;
+  try {
+    me = await getCurrentUser();
+  } catch (err) {
+    if (isConsentError(err)) throw err;
+    console.warn('Could not read the current user:', err?.message ?? err);
+  }
+  const sameUser = me && (!accountId || me.accountId === accountId);
+  return { accountId: accountId ?? me?.accountId ?? null, displayName: sameUser ? me.displayName : null };
+}
 
 /**
  * Runs an action's body and turns failures into { error } answers.
@@ -158,23 +286,4 @@ async function runAction(name, body) {
     console.error(`${name} failed:`, err);
     return { error: describeError(err) };
   }
-}
-
-function isConsentError(err) {
-  return err instanceof NeedsAuthenticationError || err?.name === 'NeedsAuthenticationError' || err?.code === 'NEEDS_AUTHENTICATION_ERR';
-}
-
-/** A short explanation of a failed call that the agent can pass on. */
-function describeError(err) {
-  if (err instanceof ProductApiError) {
-    if (err.status === 401 || err.status === 403) {
-      return (
-        `${err.message}. The user may not have permission to see this, or the app may need their permission again: ` +
-        'ask them to open the R&D claim page in the Jira space once and click Allow access if it asks.'
-      );
-    }
-    if (err.status === 404) return `${err.message}. Check the key: it may be wrong, or the user can't see that item.`;
-    return err.message;
-  }
-  return `Unexpected error: ${err?.message ?? String(err)}`;
 }

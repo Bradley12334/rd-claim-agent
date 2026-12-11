@@ -7,6 +7,12 @@
 
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
+/**
+ * The claim period the R&D claim page uses until a setting for it is added:
+ * 1 January to 31 December 2025, the demo company's accounting period.
+ */
+export const DEFAULT_CLAIM_PERIOD = Object.freeze({ start: '2025-01-01', end: '2025-12-31' });
+
 /** True for a real calendar date written as YYYY-MM-DD, such as 2025-02-28 (but not 2025-02-30). */
 export function isIsoDate(value) {
   const match = DATE_PATTERN.exec(String(value ?? '').trim());

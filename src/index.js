@@ -1,20 +1,24 @@
 /**
- * Backend code for the R&D Claim Agent Forge app.
+ * Backend code for the R&D Claim Agent Forge app. The manifest points every
+ * handler at this file.
  *
- * What lives here:
  *   1. ping: a Rovo action the agent calls to show which Jira space it can see.
- *   2. listClaimProjects and getProjectEvidence: the Rovo actions that read the
- *      team's records. Their code is in actions.js; they are re-exported here
- *      because the manifest points every handler at this file.
+ *   2. The Rovo actions that read the team's records and save assessments.
+ *      Their code is in actions.js; they are re-exported here.
  *   3. handler: the resolver behind the "R&D claim" project page, with
- *      checkAccess (run when the page opens) and testConfluenceWrite (the
- *      "Test Confluence write" button, test code from evening 1).
+ *      getProjectsOverview (the Projects tab) and decideAssessment (the
+ *      Approve and Reject buttons).
  */
 import Resolver from '@forge/resolver';
-import api, { route, NeedsAuthenticationError } from '@forge/api';
-import { projectKeyFromContext } from './lib/projectKey.js';
+import { cleanKey, isIssueKey, projectKeyFromContext } from './lib/projectKey.js';
+import { DEFAULT_CLAIM_PERIOD, roundHours } from './lib/period.js';
+import { buildDecisionRecord, buildOverviewRows, readDecision } from './lib/assessments.js';
+import { getAssessment, saveDecision } from './lib/store.js';
+import { getCurrentUser, getIssue } from './lib/atlassian.js';
+import { describeError, isConsentError } from './lib/errors.js';
+import { loadClaimProjects, loadSavedForEpics } from './claims.js';
 
-export { listClaimProjects, getProjectEvidence } from './actions.js';
+export { listClaimProjects, getProjectEvidence, recordAssessments, getSavedAssessments } from './actions.js';
 
 /* ------------------------------------------------------------------ */
 /* 1. Rovo action: ping                                                */
@@ -53,152 +57,101 @@ export async function ping(payload) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 3. Project page resolver: checkAccess and testConfluenceWrite       */
+/* 3. Project page resolver                                            */
 /* ------------------------------------------------------------------ */
-
-// The Confluence space the test page goes into, and the page title.
-const SPACE_KEY = 'FL';
-const PAGE_TITLE = 'Spike test';
 
 const resolver = new Resolver();
 
 /**
- * Runs when the R&D claim page opens. Reads the Jira space as the signed-in
- * user, which does two jobs: it shows the page can read Jira, and if the user
- * hasn't yet allowed the app's newest permissions, the NeedsAuthenticationError
- * it throws makes Forge show the "Allow access" prompt. The Rovo actions read
- * as the user too, so allowing access here also lets the agent's actions work.
+ * The Projects tab: one row per epic in this Jira space, with hours inside the
+ * claim period, linked Confluence pages, work items, the saved assessment and
+ * the team's decision on it. It uses the same code as list-claim-projects and
+ * get-saved-assessments, and reads Jira as the user. If the user hasn't yet
+ * allowed the app's newest permissions, the NeedsAuthenticationError this
+ * throws makes Forge show the "Allow access" prompt.
  */
-resolver.define('checkAccess', async ({ context }) => {
+resolver.define('getProjectsOverview', async ({ context }) => {
   const projectKey = context?.extension?.project?.key;
   if (!projectKey) {
     return { ok: false, error: 'This page did not receive a Jira space key.' };
   }
+  const period = DEFAULT_CLAIM_PERIOD;
   try {
-    const res = await api.asUser().requestJira(route`/rest/api/3/project/${projectKey}`, {
-      headers: { Accept: 'application/json' },
-    });
-    return res.ok ? { ok: true, projectKey } : { ok: false, projectKey, error: `Jira answered with status ${res.status}.` };
+    const { children, projects } = await loadClaimProjects(projectKey, period);
+    const { records, decisions } = await loadSavedForEpics(
+      projectKey,
+      projects.map((project) => project.key)
+    );
+    const rows = buildOverviewRows({ projects, children, records, decisions });
+    return {
+      ok: true,
+      projectKey,
+      period: { start: period.start, end: period.end },
+      totalHours: roundHours(rows.reduce((sum, row) => sum + row.hoursInPeriod, 0)),
+      rows,
+    };
   } catch (err) {
-    // Missing consent must reach the platform, which then shows "Allow access".
-    if (err instanceof NeedsAuthenticationError) {
-      throw err;
-    }
+    if (isConsentError(err)) throw err;
+    console.error('getProjectsOverview failed:', err);
     return { ok: false, projectKey, error: describeError(err) };
   }
 });
 
 /**
- * Creates a page called "Spike test" in Confluence space FL, using the
- * Confluence REST API v2, called from the backend.
- *
- * It tries as the signed-in user first (asUser), which is the safer default.
- * If that is refused for a reason other than missing consent, it tries again
- * as the app (asApp), so one click tells us which way works.
- *
- * SPIKE ONLY: remove this definition (or limit it to admins) before submission.
+ * The Approve and Reject buttons. payload: { epicKey, decision, reason,
+ * assessmentSavedAt }. Who decided comes from Forge's context, never from the
+ * page. The decision is tied to the assessment the person was looking at: if
+ * the agent saved a newer one since, nothing is saved and the page reloads.
+ * A later decision replaces an earlier one.
  */
-resolver.define('testConfluenceWrite', async () => {
-  const attempts = [];
-
-  for (const mode of ['asUser', 'asApp']) {
-    try {
-      const result = await createSpikePage(mode);
-      attempts.push(result);
-      if (result.ok) {
-        return { ok: true, mode, page: result.page, attempts };
-      }
-    } catch (err) {
-      // Missing consent must reach the platform, which then shows "Allow access".
-      if (err instanceof NeedsAuthenticationError) {
-        throw err;
-      }
-      attempts.push({ mode, ok: false, step: 'request', error: describeError(err) });
-    }
+resolver.define('decideAssessment', async ({ payload, context }) => {
+  const projectKey = context?.extension?.project?.key;
+  const accountId = context?.accountId;
+  if (!projectKey || !accountId) {
+    return { ok: false, error: "The page couldn't tell who you are. Reload it and try again." };
   }
-
-  return { ok: false, attempts };
-});
-
-/**
- * Looks up space FL, then creates the page in it.
- * mode is 'asUser' or 'asApp'. Returns a plain object the UI can show.
- */
-async function createSpikePage(mode) {
-  const client = mode === 'asUser' ? api.asUser() : api.asApp();
-
-  // Step 1: the v2 pages API needs the space's numeric id, so find it by key.
-  const spaceRes = await client.requestConfluence(route`/wiki/api/v2/spaces?keys=${SPACE_KEY}`, {
-    headers: { Accept: 'application/json' },
-  });
-  if (!spaceRes.ok) {
-    return { mode, ok: false, step: 'find space', status: spaceRes.status, error: await safeText(spaceRes) };
+  const epicKey = cleanKey(payload?.epicKey);
+  if (!isIssueKey(epicKey) || !epicKey.startsWith(`${projectKey}-`)) {
+    return { ok: false, error: `${epicKey || 'That'} is not a work item in space ${projectKey}.` };
   }
-  const spaceData = await spaceRes.json();
-  const space = spaceData?.results?.[0];
-  if (!space) {
-    return { mode, ok: false, step: 'find space', status: 404, error: `No Confluence space with key ${SPACE_KEY} is visible.` };
-  }
+  const choice = readDecision(payload);
+  if (!choice.ok) return choice;
 
-  // Step 2: create the page. If "Spike test" already exists from an earlier
-  // click, Confluence refuses a duplicate title, so add the time and retry once.
-  let res = await postPage(client, space.id, PAGE_TITLE);
-  if (!res.ok && res.status === 400) {
-    const firstError = await safeText(res);
-    if (/already exists/i.test(firstError)) {
-      res = await postPage(client, space.id, `${PAGE_TITLE} ${new Date().toISOString().slice(11, 19)}`);
-    } else {
-      return { mode, ok: false, step: 'create page', status: 400, error: firstError };
-    }
-  }
-  if (!res.ok) {
-    return { mode, ok: false, step: 'create page', status: res.status, error: await safeText(res) };
-  }
-
-  const page = await res.json();
-  return {
-    mode,
-    ok: true,
-    page: {
-      id: page.id,
-      title: page.title,
-      // _links.base is the site's /wiki URL and _links.webui the page path.
-      url: page?._links?.base && page?._links?.webui ? `${page._links.base}${page._links.webui}` : null,
-    },
-  };
-}
-
-/** Sends the create-page request (Confluence REST API v2, storage format body). */
-function postPage(client, spaceId, title) {
-  return client.requestConfluence(route`/wiki/api/v2/pages`, {
-    method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      spaceId,
-      status: 'current',
-      title,
-      body: {
-        representation: 'storage',
-        value: '<p>Created by the R&amp;D Claim Agent Forge app to test writing to Confluence from Jira. Safe to delete.</p>',
-      },
-    }),
-  });
-}
-
-/** Reads a response body as text without throwing, trimmed for display. */
-async function safeText(res) {
   try {
-    return (await res.text()).slice(0, 600);
-  } catch {
-    return '(no response body)';
-  }
-}
+    // The person must be able to see the epic in Jira.
+    await getIssue(epicKey, ['summary']);
+    const record = await getAssessment(epicKey);
+    if (!record) {
+      return { ok: false, error: `${epicKey} has no saved assessment to decide on.` };
+    }
+    if (payload?.assessmentSavedAt && payload.assessmentSavedAt !== record.savedAt) {
+      return { ok: false, stale: true, error: `A newer assessment of ${epicKey} was saved since this page loaded. Reload to see it.` };
+    }
 
-/** Turns any thrown error into a short readable line for the UI. */
-function describeError(err) {
-  const parts = [err?.name, err?.message, err?.status && `status ${err.status}`, err?.errorCode].filter(Boolean);
-  return parts.join(' | ') || String(err);
-}
+    let me = null;
+    try {
+      me = await getCurrentUser();
+    } catch (err) {
+      if (isConsentError(err)) throw err;
+      console.warn('Could not read the current user:', err?.message ?? err);
+    }
+    const decision = buildDecisionRecord({
+      epicKey,
+      decision: choice.decision,
+      reason: choice.reason,
+      decidedBy: { accountId, displayName: me?.accountId === accountId ? me.displayName : null },
+      decidedAt: new Date().toISOString(),
+      assessmentSavedAt: record.savedAt,
+    });
+    await saveDecision(decision);
+    console.log(`decideAssessment: ${epicKey} ${decision.decision}`);
+    return { ok: true, decision };
+  } catch (err) {
+    if (isConsentError(err)) throw err;
+    console.error('decideAssessment failed:', err);
+    return { ok: false, error: describeError(err) };
+  }
+});
 
 // Forge looks up resolver definitions through this export (manifest: index.handler).
 export const handler = resolver.getDefinitions();

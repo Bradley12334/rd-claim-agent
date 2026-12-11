@@ -124,3 +124,14 @@ export async function getConfluencePage(pageId) {
   const page = await readJson(res, `Confluence page ${pageId}`);
   return { id: page?.id, title: page?.title, storage: page?.body?.storage?.value ?? '' };
 }
+
+/**
+ * The person using the app, as Jira knows them: { accountId, displayName }
+ * (GET /rest/api/3/myself, scope read:jira-user). Used to save a readable
+ * name next to an assessment or a decision.
+ */
+export async function getCurrentUser() {
+  const res = await api.asUser().requestJira(route`/rest/api/3/myself`, { headers: JSON_HEADERS });
+  const me = await readJson(res, 'Reading your Jira profile');
+  return { accountId: me?.accountId ?? null, displayName: me?.displayName ?? null };
+}
