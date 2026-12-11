@@ -1,5 +1,6 @@
 /**
- * The cost rules behind the Costs tab and the calculate-costs action.
+ * The cost rules behind the Costs tab of the R&D claim page. People run them
+ * there with the page's buttons; the Rovo agent never works out costs.
  *
  * Pure functions with no Forge imports, so the unit tests can run them with
  * plain Node (npm test). Nothing here reads Jira or storage: src/claims.js
@@ -44,7 +45,7 @@ export const NOT_COUNTED = {
   'no counting hours': 'Approved, but no hours were logged in the claim period on work items labelled direct or indirect.',
 };
 
-/** Under the Costs tab's table and in calculate-costs' answer. */
+/** Under the Costs tab's table and under heading 6 of the form draft. */
 export const STAFF_COSTS_ONLY = 'Staff costs only. Add subcontractor, software, cloud and other qualifying costs with your adviser.';
 
 /* ------------------------------------------------------------------ */
@@ -378,56 +379,6 @@ export function costInputsFromJira({ epics = [], children = [], records = {}, de
       epicHours: roundHours(epicHours),
     };
   });
-}
-
-/* ------------------------------------------------------------------ */
-/* What the agent gets back                                            */
-/* ------------------------------------------------------------------ */
-
-/**
- * calculate-costs' answer to the agent: every figure already formatted, so
- * the agent repeats numbers rather than working them out.
- *
- *   result:      from calculateCosts
- *   period:      { start, end, source }
- *   defaultRate: pounds an hour
- *   ownRates:    how many people have their own rate
- */
-export function costsForAgent({ result, projectKey, period, defaultRate, ownRates = 0 }) {
-  const range = (low, high, format) => (low === high ? format(high) : `${format(low)} to ${format(high)}`);
-  return {
-    projectKey,
-    period: { start: period.start, end: period.end },
-    periodSource: period.source,
-    rates: `${formatPounds(Math.round(defaultRate * 100))} an hour by default` + (ownRates ? `; ${ownRates} ${ownRates === 1 ? 'person has' : 'people have'} their own rate` : ''),
-    howTheFiguresWork:
-      'Only epics whose saved assessment says matches and that the team approved count. Hours are those logged inside the period on ' +
-      'work items labelled direct or indirect. The high figure counts all of them, the low figure only high-confidence labels. ' +
-      "Cost is hours times each person's rate.",
-    countingProjects: result.projects.map((project) => ({
-      epicKey: project.key,
-      summary: project.summary,
-      hours: range(project.hoursLow, project.hoursHigh, formatHours),
-      staffCost: range(project.costLowPence, project.costHighPence, formatPounds),
-      shareOfTotal: formatPercent(project.share),
-      onTheForm: project.chosen,
-    })),
-    total: {
-      hours: range(result.totals.hoursLow, result.totals.hoursHigh, formatHours),
-      staffCost: range(result.totals.costLowPence, result.totals.costHighPence, formatPounds),
-    },
-    projectsTheFormMustDescribe: result.chosen.keys,
-    shareTheyCover:
-      result.chosen.keys.length && result.chosen.shareLow !== null
-        ? `${formatPercent(result.chosen.shareHigh)} of the high figure and ${formatPercent(result.chosen.shareLow)} of the low figure`
-        : formatPercent(result.chosen.shareHigh),
-    rule: result.rule.text,
-    guidance: AIF_GUIDANCE_URL,
-    notCounted: result.notCounted.map((item) => ({ epicKey: item.key, summary: item.summary, why: item.text })),
-    warnings: result.warnings,
-    note: STAFF_COSTS_ONLY,
-    reminder: 'These figures come from the decisions the team made on the R&D claim page. The team and its adviser decide what to claim.',
-  };
 }
 
 /* ------------------------------------------------------------------ */

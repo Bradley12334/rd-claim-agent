@@ -1,57 +1,86 @@
 /**
- * The draft of the answers HMRC's Additional Information Form asks for: the
- * agent's answers for each project, laid out as a Confluence page under the
- * headings HMRC's published guidance gives, with every source as a numbered
- * footnote that links to the work item or page.
+ * The form draft: a Confluence page that lays the team's own records out
+ * under the six headings HMRC's published guidance gives for the Additional
+ * Information Form, one section for each project the cost rules chose.
+ *
+ * A person makes it with the "Create form draft" button on the Costs tab of
+ * the R&D claim page. Nothing here is written by AI: under each heading the
+ * page quotes, word for word, the parts of the team's Jira and Confluence
+ * records that may help with it, each linked to where it came from, and the
+ * sixth heading gets the Costs tab's figures. The team and its adviser write
+ * the answers. The Rovo agent has no part in this page.
  *
  * Pure functions with no Forge imports, so they can be unit tested. The
- * draft-form action (src/actions.js) reads Jira and Confluence and writes
- * the page; everything here only shapes text.
- *
- * The page is a draft for the team and its adviser to edit. It never files
- * anything, and its first lines say a qualified person must review it.
+ * createFormDraft resolver (src/index.js) reads Jira and Confluence and
+ * writes the page.
  */
-import { cleanKey, isIssueKey } from './lib/projectKey.js';
 import { AIF_GUIDANCE_URL, STAFF_COSTS_ONLY, formatHours, formatPercent, formatPounds } from './costs.js';
-import { longDay } from './checks.js';
+import { FAILED_APPROACH_PHRASES, UNCERTAINTY_PHRASES, findPhrase, longDay, normaliseForMatch } from './checks.js';
+import { adfToText, storageToText } from './lib/text.js';
 
 /**
  * The first five headings of the form, in HMRC's words and order
  * (https://www.gov.uk/guidance/submit-detailed-information-before-you-claim-research-and-development-rd-tax-relief).
- * id is the name of the answer in answersJson.
+ *
+ *   sections: page headings whose section is quoted under this heading
+ *   phrases:  phrases that pick out a sentence of a work item's description
+ *             or comments for this heading
  */
-export const ANSWER_HEADINGS = [
-  { id: 'field', short: 'main field', title: 'The main field of science or technology' },
-  { id: 'baseline', short: 'baseline', title: 'The baseline level of science or technology that the company planned to advance' },
-  { id: 'advance', short: 'advance', title: 'The advance in scientific or technological knowledge that the company aims to achieve' },
-  { id: 'uncertainties', short: 'uncertainties', title: 'The scientific or technological uncertainties that the company faced' },
-  { id: 'how', short: 'how', title: 'How your project seeks to overcome these uncertainties' },
+export const FORM_HEADINGS = [
+  {
+    id: 'field',
+    short: 'main field',
+    title: 'The main field of science or technology',
+    sections: /\b(field|discipline|domain)\b/,
+    phrases: [],
+  },
+  {
+    id: 'baseline',
+    short: 'baseline',
+    title: 'The baseline level of science or technology that the company planned to advance',
+    sections: /\b(context|background|baseline|current state|starting point|state of the art|what we knew|what we know)\b/,
+    phrases: ['baseline', 'state of the art', 'off the shelf', 'off-the-shelf', 'existing approach', 'existing models', 'published', 'best available'],
+  },
+  {
+    id: 'advance',
+    short: 'advance',
+    title: 'The advance in scientific or technological knowledge that the company aims to achieve',
+    sections: /\b(goals?|aims?|objectives?|targets?|what we want|success criteria|advance)\b/,
+    phrases: ['goal', 'target', 'we aim', 'we want to', 'for the first time', 'no one has', 'nobody has'],
+  },
+  {
+    id: 'uncertainties',
+    short: 'uncertainties',
+    title: 'The scientific or technological uncertainties that the company faced',
+    sections: /(what we (did not|didn't|don't|do not) know|uncertaint|unknowns?\b|open questions?|hypothes|still open)/,
+    phrases: UNCERTAINTY_PHRASES,
+  },
+  {
+    id: 'how',
+    short: 'how',
+    title: 'How your project seeks to overcome these uncertainties',
+    sections: /\b(approach|approaches|tried|experiments?|method|methods|results?|findings?|hard parts|how we)\b/,
+    phrases: [...FAILED_APPROACH_PHRASES, 'we tried', 'tested', 'experiment', 'prototype', 'measured'],
+  },
 ];
 
-/** The sixth heading, which the app fills from the cost rules. */
+/** The sixth heading, which the Costs tab's figures fill. */
 export const RELIEF_HEADING = "The tax relief you're claiming and the amount";
 
 /** The first words of the warning panel at the top of the page. */
 export const DRAFT_WARNING = 'Draft from Jira and Confluence evidence. A qualified person must review this before it is filed.';
 
-/** Limits that keep a page readable and a request small. */
-export const FORM_LIMITS = { maxAnswerChars: 6000, maxProjects: 10, maxListed: 25 };
+/** What the page says about its quotes. */
+export const QUOTES_NOTE =
+  "Under each heading this page quotes, word for word, the parts of the team's records in Jira and Confluence that may help " +
+  'with it, each linked to where it came from. The page is put together by fixed rules, not by AI. The team and its adviser ' +
+  'write the answers.';
 
-const EXAMPLE =
-  '[{"epicKey":"ABC-1","field":"...","baseline":"...","advance":"...","uncertainties":"...","how":"..."}], ' +
-  'every sentence ending with its sources in square brackets, such as [ABC-4, ABC-7]';
-
-/** The other names an answer may come under, written lower case without spaces or punctuation. */
-const ANSWER_NAMES = {
-  field: ['field', 'mainfield', 'fieldofscienceortechnology', 'mainfieldofscienceortechnology'],
-  baseline: ['baseline', 'baselinelevel'],
-  advance: ['advance', 'advanceinknowledge'],
-  uncertainties: ['uncertainties', 'uncertainty'],
-  how: ['how', 'howovercome', 'overcome', 'howtoovercome', 'howitseekstoovercometheseuncertainties'],
-};
+/** Limits that keep the page readable. */
+export const DRAFT_LIMITS = { quotesPerHeading: 4, sectionChars: 700, sentenceChars: 320 };
 
 /* ------------------------------------------------------------------ */
-/* Reading answersJson                                                 */
+/* Text helpers                                                        */
 /* ------------------------------------------------------------------ */
 
 /** "FL-1", "FL-1 and FL-10" or "FL-1, FL-10 and FL-40". */
@@ -61,412 +90,10 @@ export function listWords(items) {
   return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
 }
 
-/** Models often wrap JSON in a Markdown code fence. This takes it off. */
-function stripCodeFence(text) {
-  return text
-    .trim()
-    .replace(/^```[a-z]*\s*/i, '')
-    .replace(/\s*```$/, '')
-    .trim();
-}
-
-/** An answer as text: a string, or a list of sentences or paragraphs. */
-function answerText(value) {
-  if (typeof value === 'string') return value.trim();
-  if (Array.isArray(value)) return value.filter((part) => typeof part === 'string').map((part) => part.trim()).filter(Boolean).join('\n');
-  return '';
-}
-
-/**
- * Checks the agent's answers: one entry per project, with an answer for each
- * of the five headings, for exactly the projects the cost rules chose.
- *
- *   input:      answersJson as the agent sent it (text, or already parsed)
- *   chosenKeys: the epics calculate-costs says the form must describe
- *
- * Returns { ok: true, projects: [{ epicKey, answers: { field, ... } }] } in
- * the order of chosenKeys, or { ok: false, error } saying what to fix.
- */
-export function parseAnswers(input, { chosenKeys = [] } = {}) {
-  const fail = (error) => ({ ok: false, error: `Nothing was written: ${error}` });
-  let value = input;
-  if (value === undefined || value === null || (typeof value === 'string' && !value.trim())) {
-    return fail(`answersJson is empty. Send a JSON array with one entry per project, like ${EXAMPLE}.`);
-  }
-  if (typeof value === 'string') {
-    try {
-      value = JSON.parse(stripCodeFence(value));
-    } catch (err) {
-      return fail(`answersJson is not valid JSON (${err.message}). Send a JSON array like ${EXAMPLE}.`);
-    }
-  }
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
-    value = Array.isArray(value.projects) ? value.projects : Array.isArray(value.answers) ? value.answers : [value];
-  }
-  if (!Array.isArray(value) || !value.length) {
-    return fail(`answersJson must be a JSON array with one entry per project, like ${EXAMPLE}.`);
-  }
-  if (value.length > FORM_LIMITS.maxProjects) {
-    return fail(`answersJson has ${value.length} projects. The form describes at most ${FORM_LIMITS.maxProjects}.`);
-  }
-
-  const projects = [];
-  for (const [index, entry] of value.entries()) {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-      return fail(`entry ${index + 1} of answersJson is not an object like ${EXAMPLE}.`);
-    }
-    const epicKey = cleanKey(entry.epicKey ?? entry.key ?? entry.epic);
-    if (!isIssueKey(epicKey)) return fail(`entry ${index + 1} of answersJson has no epicKey, such as ABC-1.`);
-    if (projects.some((project) => project.epicKey === epicKey)) {
-      return fail(`answersJson has two entries for ${epicKey}. Send one entry per project.`);
-    }
-
-    const byName = new Map(Object.entries(entry).map(([name, text]) => [name.toLowerCase().replace(/[^a-z]/g, ''), text]));
-    const answers = {};
-    const missing = [];
-    for (const heading of ANSWER_HEADINGS) {
-      const text = ANSWER_NAMES[heading.id].map((name) => answerText(byName.get(name))).find(Boolean) ?? '';
-      if (!text) missing.push(heading.id);
-      else if (text.length > FORM_LIMITS.maxAnswerChars) {
-        return fail(`the ${heading.id} answer for ${epicKey} is ${text.length} characters. Keep each answer under ${FORM_LIMITS.maxAnswerChars}.`);
-      }
-      answers[heading.id] = text;
-    }
-    if (missing.length) {
-      return fail(
-        `${epicKey} has no ${listWords(missing)} answer. Give all five (field, baseline, advance, uncertainties, how), ` +
-          'and write "Not enough evidence." under a heading the records don\'t support.'
-      );
-    }
-    projects.push({ epicKey, answers });
-  }
-
-  const keys = projects.map((project) => project.epicKey);
-  const notChosen = keys.filter((key) => !chosenKeys.includes(key));
-  if (notChosen.length) {
-    return fail(
-      `calculate-costs did not choose ${listWords(notChosen)} for the form. The form must describe ` +
-        `${listWords(chosenKeys)}: send answers for exactly those projects.`
-    );
-  }
-  const missingProjects = chosenKeys.filter((key) => !keys.includes(key));
-  if (missingProjects.length) {
-    return fail(
-      `there are no answers for ${listWords(missingProjects)}. The form must describe ${listWords(chosenKeys)}, and ` +
-        'draft-form writes them all on one page, so send answers for every one of them in a single call.'
-    );
-  }
-  return { ok: true, projects: chosenKeys.map((key) => projects.find((project) => project.epicKey === key)) };
-}
-
-/* ------------------------------------------------------------------ */
-/* Sentences and their citations                                       */
-/* ------------------------------------------------------------------ */
-
-/** A citation: square brackets around work item keys or page titles. */
-const CITATION = /\[([^[\]\n]{1,400})\]/g;
-
-/** Words that end in a full stop without ending the sentence. */
-const ABBREVIATIONS = new Set(['e.g', 'i.e', 'etc', 'vs', 'cf', 'approx', 'incl', 'no', 'fig', 'mr', 'mrs', 'ms', 'dr', 'inc', 'ltd', 'co', 'st']);
-
-/** Splits a paragraph into text and citations, in order: [{ text } or { cite }]. */
-function tokens(paragraph) {
-  const list = [];
-  let last = 0;
-  for (const match of paragraph.matchAll(CITATION)) {
-    if (match.index > last) list.push({ text: paragraph.slice(last, match.index) });
-    list.push({ cite: match[1] });
-    last = match.index + match[0].length;
-  }
-  if (last < paragraph.length) list.push({ text: paragraph.slice(last) });
-  return list;
-}
-
-/**
- * Splits a run of text at the ends of sentences: after . ! or ? (and any
- * closing quote or bracket) followed by a space or the end of the text.
- * Returns [{ text, ends }], where ends says the piece finishes a sentence.
- */
-function sentencePieces(text) {
-  const pieces = [];
-  const ending = /[.!?]+["'”’)]*(?=\s|$)/g;
-  let start = 0;
-  for (const match of text.matchAll(ending)) {
-    const word = (text.slice(start, match.index).match(/([A-Za-z.]+)$/)?.[1] ?? '').toLowerCase().replace(/\.+$/, '');
-    if (match[0] === '.' && ABBREVIATIONS.has(word)) continue;
-    const end = match.index + match[0].length;
-    pieces.push({ text: text.slice(start, end), ends: true });
-    start = end;
-  }
-  if (start < text.length) pieces.push({ text: text.slice(start), ends: false });
-  return pieces;
-}
-
-/**
- * The sentences of one paragraph, each with its parts in order:
- * [{ parts: [{ text } or { cite }] }]. A citation belongs to the sentence it
- * follows, whether it comes before the full stop ("... target [ABC-4].") or
- * after it ("... target. [ABC-4]").
- */
-export function splitSentences(paragraph) {
-  const sentences = [];
-  let open = null; // the sentence still being written
-  const start = () => {
-    const sentence = { parts: [] };
-    sentences.push(sentence);
-    return sentence;
-  };
-  for (const token of tokens(paragraph)) {
-    if (token.cite !== undefined) {
-      const sentence = open ?? sentences[sentences.length - 1] ?? (open = start());
-      sentence.parts.push({ cite: token.cite });
-      continue;
-    }
-    for (const piece of sentencePieces(token.text)) {
-      if (!piece.text.trim()) continue;
-      const sentence = open ?? start();
-      sentence.parts.push({ text: piece.text });
-      open = piece.ends ? null : sentence;
-    }
-  }
-  return sentences;
-}
-
-/** The words of a sentence without its citations, on one line. */
-export function sentenceText(sentence) {
-  return sentence.parts
-    .filter((part) => part.text !== undefined)
-    .map((part) => part.text)
-    .join('')
-    .replace(/\s+([.,;:!?])/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-/** True for a sentence that says the evidence doesn't support an answer. */
-export function isEvidenceGap(text) {
-  return /^not enough evidence\b/i.test(String(text).trim());
-}
-
-/** Lower case, straight quotes and single spaces, for matching titles. */
-function forMatching(text) {
-  return String(text ?? '')
-    .replace(/[“”]/g, '"')
-    .replace(/[‘’]/g, "'")
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
-}
-
-/** Words that may sit in a citation next to a source without naming one. */
-const FILLER = /\b(the|a|an|and|or|also|see|in|on|of|from|to|confluence|jira|page|pages|work|items?|epic|comments?|description|worklogs?|summary|section|heading)\b/g;
-
-/**
- * Reads the sources in one citation, such as "ABC-4, ABC-7" or
- * "ABC-4; Design: new parser". Page titles are found first, longest first,
- * so a title holding a comma or a colon is taken whole.
- *
- * Returns { refs: [source], unknown: [text] } with refs in the order they
- * appear. A source is { id, kind: 'issue' | 'page', label, url, epicKeys }.
- * unknown holds keys that aren't work items in the space, and any other words
- * when the brackets name no source at all.
- */
-export function readCitation(content, sources) {
-  let rest = ` ${forMatching(content)} `;
-  const found = [];
-  const blank = (at, length) => {
-    rest = rest.slice(0, at) + ' '.repeat(length) + rest.slice(at + length);
-  };
-
-  for (const page of sources.pagesForMatching) {
-    for (const title of page.matchTitles) {
-      const at = rest.indexOf(title);
-      if (at === -1) continue;
-      found.push({ at, source: page.source });
-      blank(at, title.length);
-      break;
-    }
-  }
-
-  const unknown = [];
-  for (const match of rest.matchAll(/\b([a-z][a-z0-9_]*-\d+)\b/g)) {
-    const key = match[1].toUpperCase();
-    const issue = sources.issues.get(key);
-    if (issue) found.push({ at: match.index, source: issue });
-    else unknown.push(key);
-  }
-  rest = rest.replace(/\b[a-z][a-z0-9_]*-\d+\b/g, ' ');
-
-  const leftovers = [];
-  let offset = 0;
-  for (const piece of rest.split(/[;,]/)) {
-    const at = offset;
-    offset += piece.length + 1;
-    const words = piece.replace(/["']/g, ' ').replace(/\s+/g, ' ').trim();
-    if (words.replace(FILLER, ' ').replace(/[^a-z]/g, '').length < 3) continue;
-    // A shortened title, such as one without its "Design:" prefix.
-    const page = words.length >= 10 ? sources.pagesForMatching.find((candidate) => candidate.matchTitles.some((title) => title.includes(words))) : null;
-    if (page) found.push({ at, source: page.source });
-    else leftovers.push(words);
-  }
-  // Other words only matter when nothing in the brackets named a source:
-  // next to a source they are usually a qualifier, such as "section Results".
-  if (!found.length) unknown.push(...leftovers);
-
-  found.sort((a, b) => a.at - b.at);
-  const refs = [];
-  for (const { source } of found) if (!refs.includes(source)) refs.push(source);
-  return { refs, unknown };
-}
-
-/**
- * Everything an answer may cite: the work items of every epic in the space
- * and the Confluence pages linked to the epics.
- *
- *   epics, children: as Jira returned them (children carry fields.parent)
- *   pagesByEpic:     { [epicKey]: [{ title, url, otherTitles }] }
- *   siteBase:        such as https://example.atlassian.net, for work item links
- */
-export function buildSources({ epics = [], children = [], pagesByEpic = {}, siteBase = '' }) {
-  const issueUrl = (key) => `${siteBase || ''}/browse/${key}`;
-  const issues = new Map();
-  for (const epic of epics) {
-    issues.set(epic.key, { id: epic.key, kind: 'issue', label: `${epic.key}: ${epic.fields?.summary ?? ''}`.trim(), url: issueUrl(epic.key), epicKeys: [epic.key] });
-  }
-  for (const child of children) {
-    const epicKey = child?.fields?.parent?.key;
-    issues.set(child.key, {
-      id: child.key,
-      kind: 'issue',
-      label: `${child.key}: ${child.fields?.summary ?? ''}`.trim(),
-      url: issueUrl(child.key),
-      epicKeys: epicKey ? [epicKey] : [],
-    });
-  }
-
-  const pages = new Map(); // url -> page entry
-  for (const [epicKey, list] of Object.entries(pagesByEpic)) {
-    for (const page of list ?? []) {
-      if (!page?.url) continue;
-      if (!pages.has(page.url)) {
-        pages.set(page.url, { source: { id: `page:${page.url}`, kind: 'page', label: page.title, url: page.url, epicKeys: [] }, titles: new Set() });
-      }
-      const entry = pages.get(page.url);
-      entry.source.epicKeys.push(epicKey);
-      for (const title of [page.title, ...(page.otherTitles ?? [])]) if (forMatching(title).length >= 3) entry.titles.add(forMatching(title));
-    }
-  }
-  const pagesForMatching = [...pages.values()]
-    .map((entry) => ({ source: entry.source, matchTitles: [...entry.titles].sort((a, b) => b.length - a.length) }))
-    .sort((a, b) => (b.matchTitles[0]?.length ?? 0) - (a.matchTitles[0]?.length ?? 0));
-
-  return { issues, pagesForMatching };
-}
-
-/* ------------------------------------------------------------------ */
-/* The draft                                                           */
-/* ------------------------------------------------------------------ */
-
 /** "R&D claim draft: 1 January 2025 to 31 December 2025". */
 export function draftTitle(period) {
   return `R&D claim draft: ${longDay(period.start)} to ${longDay(period.end)}`;
 }
-
-/** A sentence shortened for a list in the warning panel. */
-function quote(text, max = 220) {
-  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
-}
-
-/**
- * Builds the draft from the checked answers and the cost rules' result.
- *
- *   projects: from parseAnswers
- *   costs:    calculateCosts' result (projects, chosen, rule, totals)
- *   period:   the saved claim period { start, end }
- *   sources:  from buildSources
- *
- * Returns { title, period, rule, chosen, projects: [{ epicKey, summary,
- * figures, answers: [{ heading, paragraphs }], footnotes }], review, counts },
- * where review lists what the warning panel asks a person to check.
- */
-export function buildDraft({ projects, costs, period, sources }) {
-  const review = { uncited: [], gaps: [], notFound: [], otherProjects: [] };
-  const counts = { sentences: 0, cited: 0, footnotes: 0 };
-  const figuresOf = new Map(costs.projects.map((project) => [project.key, project]));
-
-  const drafted = projects.map(({ epicKey, answers }) => {
-    const footnotes = []; // sources in the order this project first cites them
-    const numberOf = (source) => {
-      let index = footnotes.indexOf(source);
-      if (index === -1) index = footnotes.push(source) - 1;
-      return index + 1;
-    };
-    const figures = figuresOf.get(epicKey);
-    const where = (heading) => `${epicKey}, heading ${ANSWER_HEADINGS.indexOf(heading) + 1} (${heading.short})`;
-
-    const answerParts = ANSWER_HEADINGS.map((heading) => {
-      const paragraphs = answers[heading.id]
-        .split(/\n+/)
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .map((line) => {
-          // "Not enough evidence." and the sentences explaining what is
-          // missing make one item in the panel, not a list of uncited sentences.
-          let gapNote = null;
-          const sentences = splitSentences(line).map((sentence) => {
-            const text = sentenceText(sentence);
-            const parts = sentence.parts.map((part) => {
-              if (part.text !== undefined) return part;
-              const { refs, unknown } = readCitation(part.cite, sources);
-              for (const missing of unknown) review.notFound.push(`${where(heading)}: "${missing}" is not a work item or linked Confluence page in this space.`);
-              for (const ref of refs) {
-                if (!ref.epicKeys.includes(epicKey)) {
-                  review.otherProjects.push(`${where(heading)}: ${ref.kind === 'issue' ? ref.id : `"${ref.label}"`} belongs to ${listWords(ref.epicKeys) || 'no project'}, not ${epicKey}.`);
-                }
-              }
-              return { refs: refs.map((ref) => ({ ...ref, number: numberOf(ref) })), unknown };
-            });
-            const cited = parts.some((part) => part.refs?.length);
-            const gap = isEvidenceGap(text);
-            if (text) {
-              counts.sentences += 1;
-              if (cited) counts.cited += 1;
-              if (gap) gapNote = [text];
-              else if (!cited && gapNote) gapNote.push(text);
-              else if (!cited) review.uncited.push(`${where(heading)}: "${quote(text)}"`);
-            }
-            return { parts, cited, gap, text };
-          });
-          if (gapNote) review.gaps.push(`${where(heading)}: ${quote(gapNote.join(' '))}`);
-          return sentences;
-        });
-      return { heading, paragraphs };
-    });
-    counts.footnotes += footnotes.length;
-    return {
-      epicKey,
-      summary: figures?.summary ?? '',
-      epicUrl: sources.issues.get(epicKey)?.url ?? '',
-      figures,
-      answers: answerParts,
-      footnotes,
-    };
-  });
-
-  return {
-    title: draftTitle(period),
-    period,
-    rule: costs.rule,
-    chosen: costs.chosen,
-    projects: drafted,
-    review,
-    counts,
-  };
-}
-
-/* ------------------------------------------------------------------ */
-/* Confluence storage format                                           */
-/* ------------------------------------------------------------------ */
 
 /** Escapes text for XHTML: &, <, > and quotes. */
 export function escapeXml(text) {
@@ -477,35 +104,224 @@ export function escapeXml(text) {
     .replace(/"/g, '&quot;');
 }
 
+/** Shortens text at a word, with an ellipsis. */
+function shorten(text, max) {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max * 0.6)).trimEnd()}…`;
+}
+
+/**
+ * The sentences of a plain text, such as a description or a comment. Lines
+ * are kept apart, list markers are dropped, and a sentence ends at . ! or ?
+ * followed by a space and a capital letter, digit or quote.
+ */
+export function sentencesOf(text) {
+  return String(text ?? '')
+    .split(/\n+/)
+    .map((line) => line.replace(/^\s*(?:[-*•]|\d+\.)\s+/, '').trim())
+    .filter((line) => line && !line.startsWith('#'))
+    .flatMap((line) => line.split(/(?<=[.!?])\s+(?=["“‘(A-Z0-9£$])/))
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => sentence.split(/\s+/).length >= 3);
+}
+
+/**
+ * A page's text (from storageToText) split at its headings:
+ * [{ heading, lines }], where lines keep list items as "- item".
+ */
+export function pageSections(text) {
+  const sections = [];
+  let current = null;
+  for (const raw of String(text ?? '').split('\n')) {
+    const line = raw.trim();
+    const heading = line.match(/^#{1,6}\s+(.*)$/);
+    if (heading) {
+      current = { heading: heading[1].trim(), lines: [] };
+      sections.push(current);
+    } else if (line && current) {
+      current.lines.push(line);
+    }
+  }
+  return sections.filter((section) => section.lines.length);
+}
+
+/** The form heading a page section belongs under, from the section's own heading, or null. */
+export function headingForSection(title) {
+  const words = normaliseForMatch(title);
+  // Uncertainty first: "What we did not know" must not count as "what we know".
+  const order = ['uncertainties', 'how', 'advance', 'baseline', 'field'];
+  for (const id of order) {
+    const heading = FORM_HEADINGS.find((item) => item.id === id);
+    if (heading.sections.test(words)) return id;
+  }
+  return null;
+}
+
+/** The form heading a sentence from Jira belongs under, by its phrases, or null. */
+export function headingForSentence(sentence) {
+  const order = ['uncertainties', 'how', 'baseline', 'advance'];
+  for (const id of order) {
+    const heading = FORM_HEADINGS.find((item) => item.id === id);
+    if (heading.phrases.length && findPhrase(sentence, heading.phrases)) return id;
+  }
+  return null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Picking the evidence                                                */
+/* ------------------------------------------------------------------ */
+
+/** A work item as a source: its key and summary, linked. */
+export function issueSource(issue, siteBase) {
+  return {
+    id: issue.key,
+    kind: 'issue',
+    label: `${issue.key}: ${issue.fields?.summary ?? ''}`.trim(),
+    url: `${siteBase || ''}/browse/${issue.key}`,
+  };
+}
+
+/** A Confluence page as a source. */
+export function pageSource(page) {
+  return { id: `page:${page.url}`, kind: 'page', label: page.title, url: page.url };
+}
+
+/**
+ * The quotes for one project, by form heading:
+ * { field: [quote], baseline: [...], ... }, where a quote is
+ * { kind: 'section' | 'sentence', lines, where, source }.
+ *
+ *   epic, children: Jira issues with description and comments
+ *   pages:          the epic's linked pages as { title, url, storage }
+ *
+ * Page sections come first, in page order, then sentences from the epic and
+ * its work items, in key order. A sentence goes under one heading at most,
+ * the same sentence is never quoted twice, and each heading holds at most
+ * DRAFT_LIMITS.quotesPerHeading quotes.
+ */
+export function pickEvidence({ epic, children = [], pages = [], siteBase = '' }) {
+  const picked = Object.fromEntries(FORM_HEADINGS.map((heading) => [heading.id, []]));
+  const seen = new Set();
+  const add = (id, quote) => {
+    const key = normaliseForMatch(quote.lines.join(' '));
+    if (picked[id].length >= DRAFT_LIMITS.quotesPerHeading || seen.has(key)) return;
+    seen.add(key);
+    picked[id].push(quote);
+  };
+
+  for (const page of pages) {
+    if (!page?.storage || !page.url) continue;
+    for (const section of pageSections(storageToText(page.storage))) {
+      const id = headingForSection(section.heading);
+      if (!id) continue;
+      const lines = [];
+      let length = 0;
+      for (const line of section.lines) {
+        if (length + line.length > DRAFT_LIMITS.sectionChars && lines.length) {
+          lines.push('…');
+          break;
+        }
+        lines.push(shorten(line, DRAFT_LIMITS.sectionChars));
+        length += line.length;
+      }
+      add(id, { kind: 'section', lines, where: `"${section.heading}" on the page`, source: pageSource(page) });
+    }
+  }
+
+  for (const issue of [epic, ...children]) {
+    if (!issue?.key) continue;
+    const texts = [
+      { text: adfToText(issue.fields?.description), where: `the description of ${issue.key}` },
+      ...(issue.fields?.comment?.comments ?? []).map((comment) => ({ text: adfToText(comment.body), where: `a comment on ${issue.key}` })),
+    ];
+    for (const { text, where } of texts) {
+      for (const sentence of sentencesOf(text)) {
+        const id = headingForSentence(sentence);
+        if (id) add(id, { kind: 'sentence', lines: [shorten(sentence, DRAFT_LIMITS.sentenceChars)], where, source: issueSource(issue, siteBase) });
+      }
+    }
+  }
+  return picked;
+}
+
+/* ------------------------------------------------------------------ */
+/* The draft                                                           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Builds the draft for the projects the cost rules chose.
+ *
+ *   projects: [{ epic, children, pages, record, decision }] in the order of
+ *             costs.chosen.keys; record is the saved assessment and decision
+ *             the team's current decision on it
+ *   costs:    calculateCosts' result
+ *   period:   the saved claim period { start, end }
+ *   siteBase: such as https://example.atlassian.net, for work item links
+ *
+ * Returns { title, period, rule, chosen, projects, review, counts }, where
+ * review.empty lists the headings with nothing picked out and review.unread
+ * the linked pages that couldn't be read.
+ */
+export function buildDraft({ projects, costs, period, siteBase = '' }) {
+  const figuresOf = new Map(costs.projects.map((project) => [project.key, project]));
+  const review = { empty: [], unread: [] };
+  const counts = { quotes: 0, footnotes: 0 };
+
+  const drafted = projects.map(({ epic, children = [], pages = [], record = null, decision = null }) => {
+    const footnotes = [];
+    const numberOf = (source) => {
+      let index = footnotes.findIndex((item) => item.id === source.id);
+      if (index === -1) index = footnotes.push(source) - 1;
+      return index + 1;
+    };
+    for (const page of pages) {
+      if (page?.error) review.unread.push(`${epic.key}: the page "${page.title || page.url}" could not be read (${page.error})`);
+    }
+    const picked = pickEvidence({ epic, children, pages, siteBase });
+    const headings = FORM_HEADINGS.map((heading, index) => {
+      const quotes = picked[heading.id].map((quote) => ({ ...quote, number: numberOf(quote.source) }));
+      counts.quotes += quotes.length;
+      if (!quotes.length) review.empty.push(`${epic.key}, heading ${index + 1} (${heading.short})`);
+      return { heading, quotes };
+    });
+
+    // Work items by the labels in the assessment the team approved.
+    const childByKey = new Map(children.map((child) => [child.key, child]));
+    const labelled = { direct: [], indirect: [] };
+    for (const item of record?.issueLabels ?? []) {
+      const child = childByKey.get(item.key);
+      if (child && labelled[item.label]) labelled[item.label].push({ ...issueSource(child, siteBase), number: numberOf(issueSource(child, siteBase)) });
+    }
+
+    counts.footnotes += footnotes.length;
+    return {
+      epicKey: epic.key,
+      summary: epic.fields?.summary ?? '',
+      epicUrl: issueSource(epic, siteBase).url,
+      figures: figuresOf.get(epic.key) ?? null,
+      approval: decision?.decision === 'approved' ? { by: decision.decidedByName || null, at: decision.decidedAt || null } : null,
+      headings,
+      labelled,
+      footnotes,
+    };
+  });
+
+  return { title: draftTitle(period), period, rule: costs.rule, chosen: costs.chosen, projects: drafted, review, counts };
+}
+
+/* ------------------------------------------------------------------ */
+/* Confluence storage format                                           */
+/* ------------------------------------------------------------------ */
+
 /** A link, or plain text when there is no address. */
 function link(url, text) {
   return url ? `<a href="${escapeXml(url)}">${escapeXml(text)}</a>` : escapeXml(text);
 }
 
-/** One sentence with its footnote numbers as superscript links. */
-function renderSentence(sentence) {
-  let html = '';
-  for (const part of sentence.parts) {
-    if (part.text !== undefined) {
-      html += escapeXml(part.text);
-      continue;
-    }
-    html = html.replace(/\s+$/, '');
-    for (const ref of part.refs) html += `<sup>${link(ref.url, `[${ref.number}]`)}</sup>`;
-    if (part.unknown.length) html += `<sup>[not found: ${escapeXml(part.unknown.join('; '))}]</sup>`;
-  }
-  return html.trim();
-}
-
-/** A bulleted list with a bold lead-in, or nothing when the list is empty. */
-function reviewList(title, items) {
-  if (!items.length) return '';
-  const shown = items.slice(0, FORM_LIMITS.maxListed);
-  const more = items.length - shown.length;
-  return (
-    `<p><strong>${escapeXml(`${title} (${items.length})`)}</strong></p>` +
-    `<ul>${shown.map((item) => `<li>${escapeXml(item)}</li>`).join('')}${more ? `<li>${escapeXml(`and ${more} more`)}</li>` : ''}</ul>`
-  );
+/** A footnote number as a superscript link to its source. */
+function footnote(number, url) {
+  return `<sup>${link(url, `[${number}]`)}</sup>`;
 }
 
 /** A range of two figures, or one when they are the same. */
@@ -536,26 +352,52 @@ export function reliefLines(figures) {
   ];
 }
 
+/** One quote: a page section as a block quote, or a sentence as a list item. */
+function renderQuote(quote) {
+  const mark = footnote(quote.number, quote.source.url);
+  if (quote.kind === 'sentence') {
+    return `<li>“${escapeXml(quote.lines[0])}”${mark} <em>${escapeXml(`(${quote.where})`)}</em></li>`;
+  }
+  const blocks = [];
+  let list = [];
+  const flush = () => {
+    if (list.length) blocks.push(`<ul>${list.map((item) => `<li>${item}</li>`).join('')}</ul>`);
+    list = [];
+  };
+  quote.lines.forEach((line, index) => {
+    const last = index === quote.lines.length - 1;
+    const text = escapeXml(line.replace(/^-\s+/, '')) + (last ? mark : '');
+    if (/^-\s+/.test(line)) list.push(text);
+    else {
+      flush();
+      blocks.push(`<p>${text}</p>`);
+    }
+  });
+  flush();
+  return `<blockquote><p><em>${escapeXml(`${quote.source.label}, ${quote.where.replace(/ on the page$/, '')}:`)}</em></p>${blocks.join('')}</blockquote>`;
+}
+
+/** A list of work items, with footnote links. */
+function renderItems(items) {
+  return `<ul>${items.map((item) => `<li>${link(item.url, item.label)}${footnote(item.number, item.url)}</li>`).join('')}</ul>`;
+}
+
 /**
- * The whole page in Confluence storage format (XHTML): the warning panel,
- * a short introduction, then for each project the six headings and its
- * numbered sources.
+ * The whole page in Confluence storage format (XHTML): the warning panel, a
+ * short introduction, then for each project its six headings and sources.
  */
 export function renderDraft(draft, { today = new Date() } = {}) {
-  const { review, counts } = draft;
   const madeOn = longDay(today.toISOString().slice(0, 10));
-  const allCited =
-    !review.uncited.length && !review.gaps.length && !review.notFound.length
-      ? `<p>${escapeXml(`All ${counts.sentences} sentences cite their sources. Check that each source says what its sentence says.`)}</p>`
-      : '';
+  const { empty, unread } = draft.review;
+  const list = (items) => `<ul>${items.map((item) => `<li>${escapeXml(item)}</li>`).join('')}</ul>`;
   const panel =
     '<ac:structured-macro ac:name="warning" ac:schema-version="1"><ac:rich-text-body>' +
     `<p><strong>${escapeXml(DRAFT_WARNING)}</strong></p>` +
-    reviewList('Sentences without a source', review.uncited) +
-    reviewList('Not enough evidence', review.gaps) +
-    reviewList('Sources that were not found', review.notFound) +
-    reviewList('Sources from another project', review.otherProjects) +
-    allCited +
+    `<p>${escapeXml(QUOTES_NOTE)}</p>` +
+    (empty.length
+      ? `<p>${escapeXml(`Nothing in the records was picked out for ${empty.length === 1 ? 'this heading' : `these ${empty.length} headings`}, so the team writes ${empty.length === 1 ? 'it' : 'them'} from scratch:`)}</p>${list(empty)}`
+      : '') +
+    (unread.length ? `<p>${escapeXml('These linked pages could not be read, so nothing from them is quoted:')}</p>${list(unread)}` : '') +
     '</ac:rich-text-body></ac:structured-macro>';
 
   const keys = draft.projects.map((project) => project.epicKey);
@@ -563,63 +405,61 @@ export function renderDraft(draft, { today = new Date() } = {}) {
     draft.chosen?.shareHigh !== undefined ? ` Together they account for ${formatPercent(draft.chosen.shareHigh)} of the staff costs on the high figure.` : '';
   const intro =
     `<p>${escapeXml(
-      `Claim period: ${longDay(draft.period.start)} to ${longDay(draft.period.end)}. This draft lays the team's own evidence out ` +
-        "under the headings HMRC's guidance gives for the Additional Information Form, for the team and its adviser to edit. It covers " +
-        `${listWords(keys)}, the projects the cost rules on the R&D claim page chose from the ones the team approved.${share} ` +
-        `${draft.rule?.text ?? ''}`
-    ).trim()} ${link(AIF_GUIDANCE_URL, "HMRC's guidance on the Additional Information Form")}</p>` +
-    `<p>${escapeXml('Each number in square brackets links to the work item or Confluence page its sentence relies on.')}</p>`;
+      `Claim period: ${longDay(draft.period.start)} to ${longDay(draft.period.end)}. This page covers ${listWords(keys)}, the ` +
+        `projects the Costs tab of the R&D claim page chose from the ones the team approved.${share} ${draft.rule?.text ?? ''}`
+    ).trim()} ${escapeXml('The headings and this rule come from')} ${link(AIF_GUIDANCE_URL, "HMRC's guidance on the Additional Information Form")}.</p>` +
+    `<p>${escapeXml('Each number in square brackets links to the work item or Confluence page a quote comes from. Making the draft again adds a new version of this page.')}</p>`;
 
   const sections = draft.projects.map((project) => {
-    const headings = project.answers.map(({ heading, paragraphs }, index) => {
-      const body = paragraphs.map((sentences) => `<p>${sentences.map(renderSentence).filter(Boolean).join(' ')}</p>`).join('');
-      const extra = heading.id === 'how' ? `<p><em>${escapeXml(indirectLine(project.figures))}</em></p>` : '';
+    const approval = project.approval
+      ? `<p><em>${escapeXml(
+          `The team approved R&D Claim Agent's assessment of this project${project.approval.by ? `: ${project.approval.by}` : ''}` +
+            `${project.approval.at ? `, ${longDay(project.approval.at.slice(0, 10))}` : ''}.`
+        )}</em></p>`
+      : '';
+    const headings = project.headings.map(({ heading, quotes }, index) => {
+      const pageQuotes = quotes.filter((quote) => quote.kind === 'section').map(renderQuote).join('');
+      const sentences = quotes.filter((quote) => quote.kind === 'sentence');
+      const body =
+        pageQuotes + (sentences.length ? `<ul>${sentences.map(renderQuote).join('')}</ul>` : '') ||
+        `<p><em>${escapeXml('Nothing in the records was picked out for this heading.')}</em></p>`;
+      let extra = '';
+      if (heading.id === 'how') {
+        if (project.labelled.direct.length) extra += `<p>${escapeXml('Work items labelled direct in the assessment the team approved:')}</p>${renderItems(project.labelled.direct)}`;
+        if (project.labelled.indirect.length) extra += `<p>${escapeXml('Work items labelled indirect:')}</p>${renderItems(project.labelled.indirect)}`;
+        extra += `<p><em>${escapeXml(indirectLine(project.figures))}</em></p>`;
+      }
       return `<h3>${escapeXml(`${index + 1}. ${heading.title}`)}</h3>${body}${extra}`;
     });
     const relief = `<h3>${escapeXml(`6. ${RELIEF_HEADING}`)}</h3>${reliefLines(project.figures).map((line) => `<p>${escapeXml(line)}</p>`).join('')}`;
-    const footnotes = project.footnotes.length
-      ? `<h4>${escapeXml(`Sources for ${project.epicKey}`)}</h4><ol>${project.footnotes
-          .map((source) => `<li>${link(source.url, source.kind === 'page' ? `${source.label} (Confluence page)` : source.label)}</li>`)
-          .join('')}</ol>`
-      : `<h4>${escapeXml(`Sources for ${project.epicKey}`)}</h4><p>${escapeXml('No sources are cited.')}</p>`;
-    return `<h2>${link(project.epicUrl, `${project.epicKey}: ${project.summary}`)}</h2>${headings.join('')}${relief}${footnotes}`;
+    const sources = project.footnotes.length
+      ? `<ol>${project.footnotes.map((source) => `<li>${link(source.url, source.kind === 'page' ? `${source.label} (Confluence page)` : source.label)}</li>`).join('')}</ol>`
+      : `<p>${escapeXml('No sources.')}</p>`;
+    return (
+      `<h2>${link(project.epicUrl, `${project.epicKey}: ${project.summary}`)}</h2>${approval}${headings.join('')}${relief}` +
+      `<h4>${escapeXml(`Sources for ${project.epicKey}`)}</h4>${sources}`
+    );
   });
 
   const footer = `<p><em>${escapeXml(
-    `Made by R&D Claim Agent on ${madeOn} from the team's records in Jira and Confluence. ` +
+    `Made on ${madeOn} with the Create form draft button on the R&D claim page, from the team's records in Jira and Confluence. ` +
       'The team and its adviser decide. A qualified person must review this before anything is filed.'
   )}</em></p>`;
 
   return `${panel}${intro}${sections.join('')}${footer}`;
 }
 
-/**
- * draft-form's answer to the agent: where the page is, what each project
- * holds, and what the warning panel asks a person to check.
- */
-export function draftForAgent({ draft, page, spaceKey }) {
-  const cap = (items) => (items.length > 10 ? [...items.slice(0, 10), `and ${items.length - 10} more`] : items);
+/** What the Costs tab shows after making the draft. */
+export function draftSummary({ draft, page, spaceKey }) {
   return {
     page: { title: page.title, url: page.url, action: page.action, version: page.version },
     confluenceSpace: spaceKey,
-    projects: draft.projects.map((project) => {
-      const sentences = project.answers.flatMap((answer) => answer.paragraphs.flat()).filter((sentence) => sentence.text);
-      return {
-        epicKey: project.epicKey,
-        summary: project.summary,
-        sentences: sentences.length,
-        sentencesWithSources: sentences.filter((sentence) => sentence.cited).length,
-        footnotes: project.footnotes.length,
-      };
-    }),
-    forReview: {
-      sentencesWithoutSource: cap(draft.review.uncited),
-      notEnoughEvidence: cap(draft.review.gaps),
-      sourcesNotFound: cap(draft.review.notFound),
-      sourcesFromAnotherProject: cap(draft.review.otherProjects),
-    },
-    tellTheUser:
-      'Give the user the page link and list everything under forReview, which the warning panel at the top of the page also lists. ' +
-      'The team and its adviser edit the draft and decide. A qualified person must review it before anything is filed.',
+    projects: draft.projects.map((project) => ({
+      epicKey: project.epicKey,
+      quotes: project.headings.reduce((sum, heading) => sum + heading.quotes.length, 0),
+      sources: project.footnotes.length,
+    })),
+    emptyHeadings: draft.review.empty,
+    unreadPages: draft.review.unread,
   };
 }

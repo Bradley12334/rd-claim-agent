@@ -14,16 +14,13 @@ modules:
       followUpPrompt: >
         Suggest short follow-up questions the user might ask next about their
         team's evidence in Jira and Confluence, how it compares with HMRC's
-        published R&D guidance, saving and reviewing assessments, the staff
-        costs of approved projects, or a draft of the Additional Information
-        Form answers for the team and its adviser to edit. Never suggest
-        filing anything, rewording the team's records, or asking what can be
-        claimed.
+        published R&D guidance, or saving and reviewing assessments. Never
+        suggest drafting or filing a claim, rewording the team's records, or
+        asking what can be claimed.
       # Conversation starters must be 85 characters or fewer.
       conversationStarters:
-        - Which projects did we work on in our claim period?
+        - Which projects did we work on between 1 January and 31 December 2025?
         - Compare one of our projects' evidence with HMRC's published R&D guidance
-        - Which projects must HMRC's Additional Information Form describe, and why?
         - Which assessments are saved for this Jira space?
       actions:
         - ping
@@ -31,8 +28,6 @@ modules:
         - get-project-evidence
         - record-assessments
         - get-saved-assessments
-        - calculate-costs
-        - draft-form
 
   # Rovo actions are the tools the agent can call. GET means it only reads.
   action:
@@ -186,55 +181,6 @@ modules:
             if the user named a space. Leave it empty to use the space the user
             is looking at.
 
-    - key: calculate-costs
-      name: Calculate costs
-      function: calculate-costs-fn
-      actionVerb: GET
-      description: >-
-        Totals the hours and staff costs of the projects the team approved on
-        the R&D claim page, with the claim period and rates saved there, and
-        lists the projects HMRC's published guidance says its form must
-        describe. The team and its adviser decide.
-      inputs:
-        projectKey:
-          title: Jira space key
-          type: string
-          required: false
-          description: >
-            The key of the Jira space (project), such as ABC. Only fill this in
-            if the user named a space. Leave it empty to use the space the user
-            is looking at.
-
-    # CREATE: Rovo asks the user to confirm before it runs.
-    - key: draft-form
-      name: Draft form answers
-      function: draft-form-fn
-      actionVerb: CREATE
-      description: >-
-        Lays the team's evidence out under the headings HMRC's published
-        guidance gives for its Additional Information Form, as a Confluence
-        draft page with numbered sources, for the team and its adviser to
-        edit. It never files anything.
-      inputs:
-        projectKey:
-          title: Jira space key
-          type: string
-          required: false
-          description: >
-            The key of the Jira space (project), such as ABC. Only fill this in
-            if the user named a space. Leave it empty to use the space the user
-            is looking at.
-        answersJson:
-          title: Answers (JSON)
-          type: string
-          required: false
-          description: >
-            A JSON array with one object for each project calculate-costs says
-            the form must describe, such as [{"epicKey":"ABC-1","field":"...",
-            "baseline":"...","advance":"...","uncertainties":"...","how":
-            "..."}]. Every sentence ends with its sources in square brackets,
-            such as [ABC-4, ABC-7].
-
   # A page inside each Jira space, listed in the space's sidebar under Apps.
   jira:projectPage:
     - key: rd-claim-page
@@ -257,10 +203,6 @@ modules:
       handler: index.recordAssessments
     - key: saved-assessments-fn
       handler: index.getSavedAssessments
-    - key: calculate-costs-fn
-      handler: index.calculateProjectCosts
-    - key: draft-form-fn
-      handler: index.draftForm
     - key: resolver
       handler: index.handler
 
@@ -276,8 +218,9 @@ resources:
 #   read:jira-user        the name of the person saving or deciding (/myself)
 #   storage:app           saved assessments, decisions and settings (Forge key-value store)
 #   read:page:confluence  get-project-evidence reads linked pages
-#   read:space:confluence and write:page:confluence: draft-form writes the form
-#   draft page (first tested on evening 1 with the "Spike test" page)
+#   read:space:confluence and write:page:confluence: the Create form draft
+#   button on the page's Costs tab writes the draft page (first tested on
+#   evening 1 with the "Spike test" page). The agent can't write pages.
 permissions:
   scopes:
     - read:jira-work

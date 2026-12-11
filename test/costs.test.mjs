@@ -5,7 +5,6 @@ import {
   calculateCosts,
   chooseProjects,
   costInputsFromJira,
-  costsForAgent,
   formatHours,
   formatPercent,
   formatPounds,
@@ -281,24 +280,6 @@ test('costInputsFromJira takes in-period hours per person and only current decis
 
   const byPerson = hoursByPerson({ fields: { worklog: { worklogs: [worklog('2025-05-05', 1.5), { started: '2025-05-05T09:00:00.000+0000', timeSpentSeconds: 1800 }] } } }, { start: '2025-01-01', end: '2025-12-31' });
   assert.deepEqual([...byPerson], [['acc-a', 1.5], ['unknown', 0.5]]);
-});
-
-test('costsForAgent formats every figure', () => {
-  const result = calculateCosts({ projects: [project(1, 170), project(10, 140), project(30, 80, { confidence: 'low' }), project(40, 84)], defaultRate: 45 });
-  const answer = costsForAgent({
-    result,
-    projectKey: 'P',
-    period: { start: '2025-01-01', end: '2025-12-31', source: 'saved' },
-    defaultRate: 45,
-    ownRates: 1,
-  });
-  assert.equal(answer.rates, '£45 an hour by default; 1 person has their own rate');
-  assert.deepEqual(answer.countingProjects[0], { epicKey: 'P-1', summary: 'Project 1', hours: '170 h', staffCost: '£7,650', shareOfTotal: '36%', onTheForm: true });
-  assert.equal(answer.countingProjects[3].hours, '0 h to 80 h');
-  assert.equal(answer.total.staffCost, '£17,730 to £21,330');
-  assert.deepEqual(answer.projectsTheFormMustDescribe, ['P-1', 'P-10', 'P-40']);
-  assert.equal(answer.shareTheyCover, '83% of the high figure and 100% of the low figure');
-  assert.match(answer.note, /^Staff costs only/);
 });
 
 test('formatting', () => {

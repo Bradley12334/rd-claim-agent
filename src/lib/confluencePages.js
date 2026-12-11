@@ -1,10 +1,12 @@
 /**
- * Writing the form draft page in Confluence (REST API v2), as the person
- * using the agent, so Confluence only lets them write where they may add
- * pages, and the page history shows them as its author.
+ * Writing the form draft page in Confluence (REST API v2), as the person who
+ * pressed Create form draft on the Costs tab, so Confluence only lets them
+ * write where they may add pages, and the page history shows them as its
+ * author.
  *
  * Evening 1's "Test Confluence write" button showed that a page can be created
- * this way from the Jira app. The button is gone; draft-form uses these.
+ * this way from the Jira app. That button is gone; the createFormDraft
+ * resolver (src/index.js) uses these.
  */
 import api, { route } from '@forge/api';
 import { readJson } from './atlassian.js';
@@ -72,7 +74,7 @@ export async function updatePage({ pageId, title, storage, version }) {
       status: 'current',
       title,
       body: { representation: 'storage', value: storage },
-      version: { number: version, message: 'Updated by R&D Claim Agent' },
+      version: { number: version, message: 'Made again with the Create form draft button' },
     }),
   });
   return pageResult(await readJson(res, `Updating the page "${title}"`));

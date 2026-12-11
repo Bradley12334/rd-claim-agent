@@ -8,27 +8,35 @@
  *   3. handler: the resolver behind the "R&D claim" project page, with
  *      getProjectsOverview (the Projects tab, with the rule-based checks),
  *      decideAssessment (the Approve and Reject buttons), getCosts (the
- *      Costs tab), and getSettings and saveSettings (the Settings tab).
+ *      Costs tab), createFormDraft (the Create form draft button), and
+ *      getSettings and saveSettings (the Settings tab).
+ *
+ * Costs and the form draft are only ever run by a person pressing a button
+ * on the page, with fixed rules (src/costs.js and src/form.js). The agent
+ * has no action for them.
  */
 import Resolver from '@forge/resolver';
 import { cleanKey, isIssueKey, projectKeyFromContext } from './lib/projectKey.js';
 import { roundHours } from './lib/period.js';
-import { buildDecisionRecord, buildOverviewRows, readDecision } from './lib/assessments.js';
+import { buildDecisionRecord, buildOverviewRows, currentDecision, readDecision } from './lib/assessments.js';
 import { buildSettingsRecord, effectiveSettings, readSettingsInput } from './lib/settings.js';
 import { getAssessment, saveDecision, saveSettings } from './lib/store.js';
 import { getCurrentUser, getIssue, getProject } from './lib/atlassian.js';
 import { describeError, isConsentError } from './lib/errors.js';
 import { STAFF_COSTS_ONLY } from './costs.js';
-import { checksForEpics, loadClaimProjects, loadCosts, loadLinkedPages, loadSavedForEpics, loadSettings } from './claims.js';
+import { buildDraft, draftSummary, renderDraft } from './form.js';
+import { createPage, findPageByTitle, findSpace, updatePage } from './lib/confluencePages.js';
+import {
+  checksForEpics,
+  childrenByEpic,
+  loadClaimProjects,
+  loadCosts,
+  loadLinkedPages,
+  loadSavedForEpics,
+  loadSettings,
+} from './claims.js';
 
-export {
-  listClaimProjects,
-  getProjectEvidence,
-  recordAssessments,
-  getSavedAssessments,
-  calculateProjectCosts,
-  draftForm,
-} from './actions.js';
+export { listClaimProjects, getProjectEvidence, recordAssessments, getSavedAssessments } from './actions.js';
 
 /* ------------------------------------------------------------------ */
 /* 1. Rovo action: ping                                                */
@@ -176,8 +184,7 @@ resolver.define('decideAssessment', async ({ payload, context }) => {
 
 /**
  * The Costs tab: the cost rules from src/costs.js run on the approved
- * assessments, the hours in the saved claim period and the saved rates, the
- * same as the calculate-costs action.
+ * assessments, the hours in the saved claim period and the saved rates.
  */
 resolver.define('getCosts', async ({ context }) => {
   const projectKey = context?.extension?.project?.key;
@@ -198,6 +205,98 @@ resolver.define('getCosts', async ({ context }) => {
     if (isConsentError(err)) throw err;
     console.error('getCosts failed:', err);
     return { ok: false, error: describeError(err) };
+  }
+});
+
+/** The https origin of an address, such as https://example.atlassian.net, or ''. */
+function originOf(url) {
+  try {
+    const parsed = new URL(String(url ?? ''));
+    return parsed.protocol === 'https:' ? parsed.origin : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * The Create form draft button on the Costs tab. For each project the cost
+ * rules chose, it lays the team's own records out under the six headings of
+ * HMRC's Additional Information Form (src/form.js): under each heading it
+ * quotes the parts of the records that may help, word for word, each linked
+ * to its source, and the sixth heading gets the Costs tab's figures. Nothing
+ * is written by AI. The page goes in the Confluence space saved on the
+ * Settings tab, written as the person who pressed the button; if a page with
+ * the same title is there, this adds a version.
+ */
+resolver.define('createFormDraft', async ({ context }) => {
+  const projectKey = context?.extension?.project?.key;
+  if (!projectKey || !context?.accountId) {
+    return { ok: false, error: "The page couldn't tell who you are or which Jira space this is. Reload it and try again." };
+  }
+  try {
+    const costs = await loadCosts(projectKey, { withText: true });
+    if (!costs.ok) return { ok: false, needsSettings: true, error: `Nothing was written. ${costs.error}` };
+    const { result, settings, period, epics, children, remoteLinksByEpic, records, decisions } = costs;
+    if (!result.chosen.keys.length) {
+      return {
+        ok: false,
+        error:
+          'Nothing was written: no project counts yet, so there is nothing for the form to describe. A project counts once its ' +
+          'saved assessment says the evidence matches the tests and the team approves it on the Projects tab.',
+      };
+    }
+
+    const spaceKey = settings.confluenceSpaceKey || projectKey;
+    const space = await findSpace(spaceKey);
+    if (!space) {
+      return {
+        ok: false,
+        error:
+          `Nothing was written: there is no Confluence space with key ${spaceKey} that you can see. ` +
+          'Check the Confluence space key on the Settings tab.',
+      };
+    }
+
+    const epicByKey = new Map(epics.map((epic) => [epic.key, epic]));
+    const chosenEpics = result.chosen.keys.map((key) => epicByKey.get(key)).filter(Boolean);
+    const pagesByEpic = await loadLinkedPages(chosenEpics, remoteLinksByEpic);
+    const groups = childrenByEpic(children);
+    const firstPageUrl = Object.values(pagesByEpic).flat()[0]?.url;
+    const siteBase = space.siteBase || originOf(firstPageUrl);
+
+    const draft = buildDraft({
+      projects: chosenEpics.map((epic) => ({
+        epic,
+        children: groups.get(epic.key) ?? [],
+        pages: pagesByEpic[epic.key] ?? [],
+        record: records[epic.key] ?? null,
+        decision: currentDecision(records[epic.key], decisions[epic.key]),
+      })),
+      costs: result,
+      period,
+      siteBase,
+    });
+    const storage = renderDraft(draft);
+    const existing = await findPageByTitle(space.id, draft.title);
+    const written = existing
+      ? await updatePage({ pageId: existing.id, title: draft.title, storage, version: existing.version + 1 })
+      : await createPage({ spaceId: space.id, title: draft.title, storage });
+    const base = written.base || (siteBase ? `${siteBase}/wiki` : '');
+    const page = {
+      title: draft.title,
+      url: written.webui ? `${base}${written.webui}` : '',
+      action: existing ? 'updated' : 'created',
+      version: written.version ?? (existing ? existing.version + 1 : 1),
+    };
+    console.log(
+      `createFormDraft: ${page.action} page ${written.id} in space ${space.key} for ${result.chosen.keys.join(', ')}: ` +
+        `${draft.counts.quotes} quotes, ${draft.counts.footnotes} sources`
+    );
+    return { ok: true, ...draftSummary({ draft, page, spaceKey: space.key }) };
+  } catch (err) {
+    if (isConsentError(err)) throw err;
+    console.error('createFormDraft failed:', err);
+    return { ok: false, error: `The draft could not be made. ${describeError(err)}` };
   }
 });
 

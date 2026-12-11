@@ -136,13 +136,15 @@ export async function loadSettings(projectKey) {
 /**
  * The cost rules run on a Jira space: the saved assessments and decisions,
  * the hours in the saved claim period and the saved rates. Shared by the
- * Costs tab and the calculate-costs action.
+ * Costs tab and its Create form draft button. With withText, the epics and
+ * work items also carry description, comments and labels, for the draft.
  *
- * Returns { ok: true, settings, period, result, epics, children, remoteLinksByEpic }
- * with result from calculateCosts, or { ok: false, needsSettings: true, error }
- * when the claim period or the default rate hasn't been saved yet.
+ * Returns { ok: true, settings, period, result, epics, children,
+ * remoteLinksByEpic, records, decisions } with result from calculateCosts, or
+ * { ok: false, needsSettings: true, error } when the claim period or the
+ * default rate hasn't been saved yet.
  */
-export async function loadCosts(projectKey) {
+export async function loadCosts(projectKey, { withText = false } = {}) {
   const { settings } = await loadSettings(projectKey);
   if (settings.periodSource !== 'saved' || settings.defaultRate === null) {
     return {
@@ -155,7 +157,7 @@ export async function loadCosts(projectKey) {
     };
   }
   const period = settings.period;
-  const { epics, children, remoteLinksByEpic } = await loadClaimProjects(projectKey, period);
+  const { epics, children, remoteLinksByEpic } = await loadClaimProjects(projectKey, period, { withText });
   const { records, decisions } = await loadSavedForEpics(
     projectKey,
     epics.map((epic) => epic.key)
@@ -165,5 +167,5 @@ export async function loadCosts(projectKey) {
     defaultRate: settings.defaultRate,
     rates: ratesByPerson(settings.rates),
   });
-  return { ok: true, settings, period, result, epics, children, remoteLinksByEpic };
+  return { ok: true, settings, period, result, epics, children, remoteLinksByEpic, records, decisions };
 }

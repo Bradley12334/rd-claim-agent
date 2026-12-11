@@ -6,10 +6,9 @@
  *   recordAssessments:   saves the agent's assessment of one epic, once the
  *                        user agrees with it (UPDATE)
  *   getSavedAssessments: the saved assessments for a Jira space (GET)
- *   calculateProjectCosts: hours and staff costs of the approved projects, and
- *                        which ones HMRC's form must describe (GET)
- *   draftForm:           lays the agent's answers for those projects out as a
- *                        Confluence draft page under HMRC's headings (CREATE)
+ *
+ * The agent has no action for costs or the form draft: people run those with
+ * the buttons on the R&D claim page (see src/index.js).
  *
  * Each action receives `payload`: the inputs from the manifest plus
  * payload.context, which Rovo fills in from the page the user is on. Forge
@@ -22,7 +21,7 @@
  * happens in pure functions in src/lib, which have unit tests.
  */
 import { roundHours } from './lib/period.js';
-import { choosePeriod, PERIOD_SOURCES } from './lib/settings.js';
+import { choosePeriod } from './lib/settings.js';
 import { chooseProjectKey, cleanKey, isIssueKey, isProjectKey } from './lib/projectKey.js';
 import { buildEvidenceThatFits, mapWithLimit } from './lib/build.js';
 import { confluencePagesFromRemoteLinks } from './lib/links.js';
@@ -39,10 +38,7 @@ import {
 } from './lib/assessments.js';
 import { getSettings, saveAssessment } from './lib/store.js';
 import { describeError, isConsentError } from './lib/errors.js';
-import { costsForAgent } from './costs.js';
-import { buildDraft, buildSources, draftForAgent, parseAnswers, renderDraft } from './form.js';
-import { createPage, findPageByTitle, findSpace, updatePage } from './lib/confluencePages.js';
-import { PARALLEL_CALLS, findEpics, loadClaimProjects, loadCosts, loadLinkedPages, loadSavedForEpics, readLinkedPage } from './claims.js';
+import { PARALLEL_CALLS, findEpics, loadClaimProjects, loadSavedForEpics, readLinkedPage } from './claims.js';
 
 /** The issue fields get-project-evidence reads for the epic and each work item. */
 const EVIDENCE_FIELDS = ['summary', 'issuetype', 'status', 'labels', 'description', 'comment', 'worklog'];
@@ -245,127 +241,8 @@ export async function getSavedAssessments(payload) {
 }
 
 /* ------------------------------------------------------------------ */
-/* calculate-costs                                                     */
-/* ------------------------------------------------------------------ */
-
-/**
- * Totals the hours and staff costs of the projects the team approved on the
- * R&D claim page, with the claim period and rates saved on its Settings tab,
- * and says which projects HMRC's Additional Information Form must describe.
- * The figures come from src/costs.js; the agent only repeats them.
- */
-export async function calculateProjectCosts(payload) {
-  return runAction('calculate-costs', async () => {
-    const chosen = chooseSpace(payload);
-    if (chosen.error) return chosen;
-    console.log(`calculate-costs: space ${chosen.key} (${chosen.source})`);
-
-    const costs = await loadCosts(chosen.key);
-    if (!costs.ok) return { error: costs.error };
-    return costsForAgent({
-      result: costs.result,
-      projectKey: chosen.key,
-      period: { ...costs.period, source: PERIOD_SOURCES.saved },
-      defaultRate: costs.settings.defaultRate,
-      ownRates: costs.settings.rates.length,
-    });
-  });
-}
-
-/* ------------------------------------------------------------------ */
-/* draft-form                                                          */
-/* ------------------------------------------------------------------ */
-
-/**
- * Lays the agent's answers to the first five headings of HMRC's Additional
- * Information Form out as a Confluence page, for the projects the cost rules
- * chose, with every source as a numbered footnote. The sixth heading comes
- * from the cost rules. The page goes in the Confluence space saved on the
- * Settings tab, titled with the claim period; if it exists, this adds a
- * version. The page is a draft for the team and its adviser: its warning
- * panel says a qualified person must review it before it is filed.
- */
-export async function draftForm(payload) {
-  return runAction('draft-form', async () => {
-    const chosen = chooseSpace(payload);
-    if (chosen.error) return chosen;
-    console.log(`draft-form: space ${chosen.key} (${chosen.source})`);
-
-    const costs = await loadCosts(chosen.key);
-    if (!costs.ok) return { error: `Nothing was written. ${costs.error}` };
-    const { result, settings, period } = costs;
-    if (!result.chosen.keys.length) {
-      return {
-        error:
-          'Nothing was written: no project counts yet, so there is nothing for the form to describe. A project counts once its ' +
-          'saved assessment says the evidence matches the tests and the team approves it on the R&D claim page.',
-      };
-    }
-    const answers = parseAnswers(payload?.answersJson, { chosenKeys: result.chosen.keys });
-    if (!answers.ok) return { error: answers.error };
-
-    const spaceKey = settings.confluenceSpaceKey || chosen.key;
-    const space = await findSpace(spaceKey);
-    if (!space) {
-      return {
-        error:
-          `Nothing was written: there is no Confluence space with key ${spaceKey} that the user can see. ` +
-          'Check the Confluence space key on the Settings tab of the R&D claim page.',
-      };
-    }
-
-    // The chosen epics' linked pages are read too, so a citation may use the
-    // page's own title as well as the title on the link.
-    const chosenEpics = costs.epics.filter((epic) => result.chosen.keys.includes(epic.key));
-    const readPages = await loadLinkedPages(chosenEpics, costs.remoteLinksByEpic);
-    const pagesByEpic = Object.fromEntries(
-      costs.epics.map((epic) => {
-        const links = confluencePagesFromRemoteLinks(costs.remoteLinksByEpic[epic.key]);
-        const read = readPages[epic.key] ?? [];
-        return [epic.key, links.map((link, i) => ({ title: link.title, url: link.url, otherTitles: read[i]?.title ? [read[i].title] : [] }))];
-      })
-    );
-    const firstPageUrl = Object.values(pagesByEpic).flat()[0]?.url;
-    const siteBase = space.siteBase || originOf(payload?.context?.jira?.url) || originOf(firstPageUrl);
-
-    const sources = buildSources({ epics: costs.epics, children: costs.children, pagesByEpic, siteBase });
-    const draft = buildDraft({ projects: answers.projects, costs: result, period, sources });
-    const storage = renderDraft(draft);
-    const existing = await findPageByTitle(space.id, draft.title);
-    const written = existing
-      ? await updatePage({ pageId: existing.id, title: draft.title, storage, version: existing.version + 1 })
-      : await createPage({ spaceId: space.id, title: draft.title, storage });
-    const base = written.base || (siteBase ? `${siteBase}/wiki` : '');
-    console.log(
-      `draft-form: ${existing ? 'updated' : 'created'} page ${written.id} in space ${space.key}: ` +
-        `${draft.counts.sentences} sentences, ${draft.counts.cited} with sources, ${draft.counts.footnotes} footnotes`
-    );
-    return draftForAgent({
-      draft,
-      spaceKey: space.key,
-      page: {
-        title: draft.title,
-        url: written.webui ? `${base}${written.webui}` : '',
-        action: existing ? 'updated' : 'created',
-        version: written.version ?? (existing ? existing.version + 1 : 1),
-      },
-    });
-  });
-}
-
-/* ------------------------------------------------------------------ */
 /* Shared                                                              */
 /* ------------------------------------------------------------------ */
-
-/** The https origin of an address, such as https://example.atlassian.net, or ''. */
-function originOf(url) {
-  try {
-    const parsed = new URL(String(url ?? ''));
-    return parsed.protocol === 'https:' ? parsed.origin : '';
-  } catch {
-    return '';
-  }
-}
 
 /** Which worklogs the hours cover, in words for the agent. */
 function hoursCover(period) {

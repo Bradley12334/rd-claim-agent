@@ -11,6 +11,9 @@
  *   decideAssessment     saves Approve or Reject for one epic's assessment
  *   getCosts             the Costs tab: hours, cost range and the projects
  *                        HMRC's form must describe
+ *   createFormDraft      the Costs tab's Create form draft button: a
+ *                        Confluence page quoting the team's records under
+ *                        HMRC's six headings
  *   getSettings          the Settings tab's saved values, with defaults
  *   saveSettings         saves the Settings tab
  *
@@ -18,6 +21,9 @@
  * reads Jira as the person looking at the page, so they only see epics they
  * can see in Jira. Who approved, rejected or saved settings is worked out by
  * the resolver from Forge's context, never sent from here.
+ *
+ * Costs and the form draft are run by fixed rules when a person presses a
+ * button here. The Rovo agent has no part in them.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import ForgeReconciler, {
@@ -649,7 +655,7 @@ function rateText(rate) {
  * projects HMRC's Additional Information Form must describe, and why. All the
  * numbers come from src/costs.js through the getCosts resolver.
  */
-const CostsTab = ({ state, onReload, onOpenSettings }) => {
+const CostsTab = ({ state, draft, onReload, onOpenSettings, onCreateDraft }) => {
   const { costs, loading, error, needsSettings } = state;
 
   if (needsSettings) {
@@ -781,6 +787,8 @@ const CostsTab = ({ state, onReload, onOpenSettings }) => {
         <DynamicTable caption={`Not counted (${notCountedRows.length})`} head={NOT_COUNTED_HEAD} rows={notCountedRows} />
       )}
 
+      <FormDraftSection draft={draft} canCreate={result.chosen.keys.length > 0 && !loading} onCreate={onCreateDraft} />
+
       <Text size="small">
         {'How the figures work: hours count when they were logged inside the claim period on a work item the saved ' +
           'assessment labels direct or indirect. The high figure counts all of them; the low figure only labels with high ' +
@@ -788,6 +796,57 @@ const CostsTab = ({ state, onReload, onOpenSettings }) => {
           `${rateText(costs.defaultRate)} an hour${costs.ownRates ? ` (${count(costs.ownRates, 'person')} with their own rate)` : ''}.`}
       </Text>
       <Text size="small">{FINAL_WORD}</Text>
+    </Stack>
+  );
+};
+
+/**
+ * The Costs tab's form draft section: the Create form draft button and what
+ * it made. The page it writes quotes the team's records word for word under
+ * HMRC's six headings, with a link to each source (src/form.js).
+ */
+const FormDraftSection = ({ draft, canCreate, onCreate }) => {
+  const made = draft.result;
+  const quotes = made ? made.projects.reduce((sum, project) => sum + project.quotes, 0) : 0;
+  return (
+    <Stack space="space.100">
+      <Heading as="h2" size="medium">
+        Form draft in Confluence
+      </Heading>
+      <Text>
+        {'For each project marked "Describe on the form", this makes a Confluence page with the six headings of HMRC\'s ' +
+          'Additional Information Form. Under each heading it quotes, word for word, the parts of the team\'s Jira and ' +
+          'Confluence records that may help, each linked to where it came from, and the sixth heading gets the figures above. ' +
+          'Fixed rules put it together, not AI. The team and its adviser write the answers.'}
+      </Text>
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        <LoadingButton appearance="primary" isLoading={draft.loading} isDisabled={!canCreate} onClick={onCreate}>
+          Create form draft
+        </LoadingButton>
+        <Text size="small">Pressing it again adds a new version of the same page.</Text>
+      </Inline>
+      {draft.error && (
+        <SectionMessage appearance="error" title="The draft was not made">
+          <Text>{draft.error}</Text>
+        </SectionMessage>
+      )}
+      {made && (
+        <SectionMessage appearance="success" title={made.page.action === 'created' ? 'Draft page created' : 'Draft page updated'}>
+          <Text>
+            {`${made.page.title}, version ${made.page.version}, in Confluence space ${made.confluenceSpace}: ` +
+              `${count(quotes, 'quote')} from the records of ${made.projects.map((project) => project.epicKey).join(', ')}.`}
+          </Text>
+          {made.page.url ? (
+            <Link href={made.page.url} openNewTab>
+              Open the draft in Confluence
+            </Link>
+          ) : null}
+          {made.emptyHeadings.length > 0 && (
+            <Text>{`Nothing was picked out for ${count(made.emptyHeadings.length, 'heading')}, which the team writes from scratch: ${made.emptyHeadings.join('; ')}.`}</Text>
+          )}
+          {made.unreadPages.length > 0 && <Text>{`Not read: ${made.unreadPages.join('; ')}.`}</Text>}
+        </SectionMessage>
+      )}
     </Stack>
   );
 };
@@ -1007,8 +1066,8 @@ const AboutTab = () => (
     </Text>
     <Text>
       The Costs tab totals the hours and staff costs of the projects whose assessment the team approved, and names the
-      projects HMRC's Additional Information Form must describe. The Settings tab holds the claim period, the hourly
-      rates and the Confluence space for the form draft.
+      projects HMRC's Additional Information Form must describe. Fixed rules work these out, not AI. The Settings tab holds
+      the claim period, the hourly rates and the Confluence space for the form draft.
     </Text>
 
     <Heading as="h2" size="medium">
@@ -1024,13 +1083,14 @@ const AboutTab = () => (
     <Text>Saving a new assessment of an epic replaces the old one and clears the decision on it.</Text>
 
     <Heading as="h2" size="medium">
-      How to draft the form answers
+      How to make the form draft
     </Heading>
     <Text>
-      Once the team has approved its assessments, ask R&D Claim Agent for a draft of the Additional Information Form
-      answers. It writes the answers for the projects on the Costs tab marked "Describe on the form" as a page in the
-      Confluence space on the Settings tab, with every sentence linked to the work items or pages it relies on. The page
-      lists anything a person must check, such as sentences without a source. The team and its adviser edit it.
+      Once the team has approved its assessments, open the Costs tab and press Create form draft. For each project marked
+      "Describe on the form", it makes a page in the Confluence space on the Settings tab with the six headings of HMRC's
+      Additional Information Form. Under each heading it quotes the team's own words from Jira and Confluence that may help,
+      each linked to its source, and lists any heading it found nothing for. It never writes the answers: the team and its
+      adviser do.
     </Text>
 
     <Heading as="h2" size="medium">
@@ -1045,7 +1105,7 @@ const AboutTab = () => (
     </Stack>
 
     <SectionMessage appearance="information" title="People decide">
-      <Text>{`R&D Claim Agent organises the team's own evidence and compares it with HMRC's guidance. It never decides what qualifies. ${FINAL_WORD}`}</Text>
+      <Text>{`R&D Claim Agent organises the team's own evidence and compares it with HMRC's guidance. It never decides what qualifies, and it never works out costs or writes the form draft: people do that on this page. ${FINAL_WORD}`}</Text>
     </SectionMessage>
 
     <Text size="small">
@@ -1073,6 +1133,8 @@ const App = () => {
   const [costsState, setCostsState] = useState({ costs: null, loading: false, error: null, needsSettings: false, stale: true });
   // version goes up on every load of the settings, so the form starts again from what is saved.
   const [settingsState, setSettingsState] = useState({ settings: null, loading: true, error: null, version: 0 });
+  // The Create form draft button on the Costs tab: what it made last, or why it failed.
+  const [draftState, setDraftState] = useState({ loading: false, error: null, result: null });
 
   // Loads (or reloads) every row from the resolver.
   const load = useCallback(async () => {
@@ -1139,6 +1201,18 @@ const App = () => {
   useEffect(() => {
     if (tab === TAB.costs && costsState.stale && !costsState.loading) loadCosts();
   }, [tab, costsState.stale, costsState.loading, loadCosts]);
+
+  /** The Create form draft button: writes the Confluence page and shows what it made. */
+  const createDraft = async () => {
+    setDraftState((current) => ({ ...current, loading: true, error: null }));
+    try {
+      const result = await invoke('createFormDraft');
+      if (result?.ok) setDraftState({ loading: false, error: null, result });
+      else setDraftState({ loading: false, error: result?.error ?? 'The draft was not made.', result: null });
+    } catch (err) {
+      setDraftState({ loading: false, error: messageOf(err), result: null });
+    }
+  };
 
   /** Anything that changes the figures marks the Costs tab out of date. */
   const costsChanged = () => setCostsState((current) => ({ ...current, stale: true }));
@@ -1239,7 +1313,13 @@ const App = () => {
         </TabPanel>
         <TabPanel>
           <Box paddingBlockStart="space.200">
-            <CostsTab state={costsState} onReload={loadCosts} onOpenSettings={() => setTab(TAB.settings)} />
+            <CostsTab
+              state={costsState}
+              draft={draftState}
+              onReload={loadCosts}
+              onOpenSettings={() => setTab(TAB.settings)}
+              onCreateDraft={createDraft}
+            />
           </Box>
         </TabPanel>
         <TabPanel>
