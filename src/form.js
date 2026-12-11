@@ -344,10 +344,12 @@ export function indirectLine(figures) {
 /** The text under heading 6, from the cost rules. */
 export function reliefLines(figures) {
   if (!figures) return ['No figures: this project is not among the projects the cost rules counted.'];
+  const twoFigures = figures.costLowPence !== figures.costHighPence || figures.hoursLow !== figures.hoursHigh;
   return [
     `Staff costs in the claim period: ${range(figures.costLowPence, figures.costHighPence, formatPounds)}, from ` +
       `${range(figures.hoursLow, figures.hoursHigh, formatHours)} logged on work items labelled direct or indirect, at the hourly ` +
-      'rates saved on the Settings tab of the R&D claim page. The low figure counts only labels given with high confidence.',
+      'rates saved on the Settings tab of the R&D claim page.' +
+      (twoFigures ? ' The low figure counts only labels given with high confidence.' : ''),
     `${STAFF_COSTS_ONLY} The type of relief and the amount to claim are for the company and its adviser to decide.`,
   ];
 }

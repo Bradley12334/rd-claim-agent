@@ -1004,7 +1004,7 @@ const SettingsForm = ({ settings, onSaved }) => {
         </Heading>
         <Label labelFor="space-key">Confluence space key</Label>
         <Textfield id="space-key" name="space-key" width="small" defaultValue={spaceKey} onChange={(event) => changed(setSpaceKey)(event?.target?.value ?? '')} />
-        <HelperMessage>R&D Claim Agent creates the form draft page in this space. It starts as this Jira space's key.</HelperMessage>
+        <HelperMessage>The Create form draft button on the Costs tab writes the draft page in this space. It starts as this Jira space's key.</HelperMessage>
       </Stack>
 
       {errors.length > 0 && (

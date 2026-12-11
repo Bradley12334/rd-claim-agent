@@ -214,6 +214,9 @@ test('heading 5 and 6 lines come from the cost rules', () => {
   );
   assert.match(reliefLines(p1)[0], /^Staff costs in the claim period: £4,500 to £5,400, from 100 h to 120 h logged on work items labelled direct or indirect/);
   assert.match(reliefLines(p10)[0], /^Staff costs in the claim period: £4,050, from 90 h logged/);
+  // The sentence about the low figure only appears when there are two figures.
+  assert.match(reliefLines(p1)[0], /The low figure counts only labels given with high confidence\.$/);
+  assert.doesNotMatch(reliefLines(p10)[0], /low figure/);
   assert.match(reliefLines(p1)[1], /^Staff costs only\. .* The type of relief and the amount to claim are for the company and its adviser to decide\.$/);
   assert.match(reliefLines(null)[0], /not among the projects the cost rules counted/);
 });

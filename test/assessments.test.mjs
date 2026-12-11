@@ -83,6 +83,10 @@ test('parseIssueLabels accepts a JSON array, in a code fence or not, and keeps t
   const partial = parseIssueLabels({ labels: [label('ABC-3')] }, { epicKey: 'ABC-1', childKeys: CHILDREN });
   assert.deepEqual(partial.unlabelled, ['ABC-2', 'ABC-4']);
   assert.equal(parseIssueLabels([], { epicKey: 'ABC-1', childKeys: CHILDREN }).ok, true);
+  // Single backticks, as inline code, are taken off too.
+  const inline = parseIssueLabels('`' + JSON.stringify([label('ABC-2')]) + '`', { epicKey: 'ABC-1', childKeys: CHILDREN });
+  assert.equal(inline.ok, true);
+  assert.deepEqual(inline.labels.map((item) => item.key), ['ABC-2']);
 });
 
 test('parseIssueLabels refuses anything wrong, says what, and saves nothing', () => {

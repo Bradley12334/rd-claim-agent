@@ -110,12 +110,14 @@ export function cleanLines(value, max) {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
-/** Models often wrap JSON in a Markdown code fence. This takes it off. */
-function stripCodeFence(text) {
+/** Models often wrap JSON in a Markdown code fence or in single backticks. This takes them off. */
+export function stripCodeFence(text) {
   return text
     .trim()
     .replace(/^```[a-z]*\s*/i, '')
     .replace(/\s*```$/, '')
+    .replace(/^`+\s*/, '')
+    .replace(/\s*`+$/, '')
     .trim();
 }
 

@@ -8,7 +8,9 @@
  *   getSavedAssessments: the saved assessments for a Jira space (GET)
  *
  * The agent has no action for costs or the form draft: people run those with
- * the buttons on the R&D claim page (see src/index.js).
+ * the buttons on the R&D claim page (see src/index.js). The answers that carry
+ * hours or saved assessments say so in costsAndForm, so the agent points people
+ * to the Costs tab instead of working figures out itself.
  *
  * Each action receives `payload`: the inputs from the manifest plus
  * payload.context, which Rovo fills in from the page the user is on. Forge
@@ -43,6 +45,17 @@ import { PARALLEL_CALLS, findEpics, loadClaimProjects, loadSavedForEpics, readLi
 /** The issue fields get-project-evidence reads for the epic and each work item. */
 const EVIDENCE_FIELDS = ['summary', 'issuetype', 'status', 'labels', 'description', 'comment', 'worklog'];
 
+/**
+ * Added to every answer that carries hours or saved assessments. Hours logged
+ * are not R&D costs, and the agent has no cost or form action, so this tells
+ * it where people do that work.
+ */
+export const COSTS_AND_FORM =
+  'Hours here are time logged in Jira, not R&D costs. People work out staff costs, and which projects ' +
+  "HMRC's Additional Information Form must describe, on the Costs tab of the R&D claim page in Jira, from the " +
+  'assessments the team approved. The Create form draft button on that tab makes the draft page. If the user asks ' +
+  "about costs, those projects or a draft, point them to the Costs tab: don't total costs or state the form's rules yourself.";
+
 /* ------------------------------------------------------------------ */
 /* list-claim-projects                                                 */
 /* ------------------------------------------------------------------ */
@@ -70,6 +83,7 @@ export async function listClaimProjects(payload) {
       periodSource: period.source,
       hoursCover: hoursCover(period),
       epicCount: projects.length,
+      costsAndForm: COSTS_AND_FORM,
     };
     if (!projects.length) {
       return { ...result, totalHoursInPeriod: 0, epics: [], note: `Jira space ${chosen.key} has no epics that you can see.` };
@@ -117,7 +131,7 @@ export async function getProjectEvidence(payload) {
     const pages = await mapWithLimit(linkedPages, PARALLEL_CALLS, readLinkedPage);
 
     const evidence = buildEvidenceThatFits({ epic, children, pages, period });
-    return { ...evidence, hoursCover: hoursCover(period), periodSource: period.source };
+    return { ...evidence, hoursCover: hoursCover(period), periodSource: period.source, costsAndForm: COSTS_AND_FORM };
   });
 }
 
@@ -236,6 +250,7 @@ export async function getSavedAssessments(payload) {
         ? { note: `${hiddenCount} more saved assessment(s) are for epics the user can't see or that no longer exist, so they are left out.` }
         : {}),
       reminder: "These are the agent's saved comparisons with HMRC's guidance. The team and its adviser decide.",
+      costsAndForm: COSTS_AND_FORM,
     };
   });
 }
