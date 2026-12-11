@@ -8,10 +8,25 @@
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /**
- * The claim period the R&D claim page uses until a setting for it is added:
- * 1 January to 31 December 2025, the demo company's accounting period.
+ * The claim period the R&D claim page shows until one is saved on its
+ * Settings tab: the last full calendar year before today (UTC). In December
+ * 2026 that is 1 January to 31 December 2025.
  */
-export const DEFAULT_CLAIM_PERIOD = Object.freeze({ start: '2025-01-01', end: '2025-12-31' });
+export function defaultClaimPeriod(today = new Date()) {
+  const year = today.getUTCFullYear() - 1;
+  return { start: `${year}-01-01`, end: `${year}-12-31` };
+}
+
+/**
+ * The last day of a 12-month period that starts on a YYYY-MM-DD date: the day
+ * before the same date a year later. 2025-01-01 gives 2025-12-31, and
+ * 2024-02-29 gives 2025-02-28.
+ */
+export function lastDayOfTwelveMonths(start) {
+  const [year, month, day] = start.split('-').map(Number);
+  const nextYear = new Date(Date.UTC(year + 1, month - 1, day)); // 29 Feb rolls over to 1 Mar
+  return new Date(nextYear.getTime() - 86_400_000).toISOString().slice(0, 10);
+}
 
 /** True for a real calendar date written as YYYY-MM-DD, such as 2025-02-28 (but not 2025-02-30). */
 export function isIsoDate(value) {

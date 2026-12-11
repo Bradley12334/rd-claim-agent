@@ -23,7 +23,7 @@ export class ProductApiError extends Error {
 }
 
 /** Returns the JSON body of a successful response, or throws ProductApiError. */
-async function readJson(res, what) {
+export async function readJson(res, what) {
   if (res.ok) return res.status === 204 ? null : res.json();
   let detail = '';
   try {
@@ -62,6 +62,15 @@ export async function getIssue(issueKey, fields) {
     headers: JSON_HEADERS,
   });
   return readJson(res, `Reading ${issueKey}`);
+}
+
+/**
+ * Reads a Jira space (project) as the user (GET /rest/api/3/project/{key}).
+ * Jira answers 404 when the user can't see it.
+ */
+export async function getProject(projectKey) {
+  const res = await api.asUser().requestJira(route`/rest/api/3/project/${projectKey}`, { headers: JSON_HEADERS });
+  return readJson(res, `Reading Jira space ${projectKey}`);
 }
 
 /** Every worklog on an issue, page by page (GET /rest/api/3/issue/{key}/worklog). */

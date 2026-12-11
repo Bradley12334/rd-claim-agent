@@ -7,9 +7,12 @@
  *
  *   assessment:<epicKey>  the agent's saved assessment of one epic
  *   decision:<epicKey>    the team's decision on that assessment
+ *   settings:<spaceKey>   the Settings tab: claim period, hourly rates and
+ *                         the Confluence space for the form draft
  */
 import { kvs, WhereConditions } from '@forge/kvs';
 import { assessmentKey, assessmentPrefix, decisionKey, decisionPrefix } from './assessments.js';
+import { settingsKey } from './settings.js';
 
 /** Results per page when listing by prefix, and the most pages read (1,000 records). */
 const PAGE_SIZE = 20;
@@ -56,4 +59,14 @@ export async function listStoredForProject(projectKey) {
     listByPrefix(decisionPrefix(projectKey)),
   ]);
   return { assessments, decisions };
+}
+
+/** The settings saved for a Jira space, or undefined if none were saved. */
+export function getSettings(projectKey) {
+  return kvs.get(settingsKey(projectKey));
+}
+
+/** Saves a Jira space's settings, replacing the earlier ones. */
+export function saveSettings(record) {
+  return kvs.set(settingsKey(record.projectKey), record);
 }

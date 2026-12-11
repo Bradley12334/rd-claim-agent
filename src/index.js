@@ -6,19 +6,29 @@
  *   2. The Rovo actions that read the team's records and save assessments.
  *      Their code is in actions.js; they are re-exported here.
  *   3. handler: the resolver behind the "R&D claim" project page, with
- *      getProjectsOverview (the Projects tab) and decideAssessment (the
- *      Approve and Reject buttons).
+ *      getProjectsOverview (the Projects tab, with the rule-based checks),
+ *      decideAssessment (the Approve and Reject buttons), getCosts (the
+ *      Costs tab), and getSettings and saveSettings (the Settings tab).
  */
 import Resolver from '@forge/resolver';
 import { cleanKey, isIssueKey, projectKeyFromContext } from './lib/projectKey.js';
-import { DEFAULT_CLAIM_PERIOD, roundHours } from './lib/period.js';
+import { roundHours } from './lib/period.js';
 import { buildDecisionRecord, buildOverviewRows, readDecision } from './lib/assessments.js';
-import { getAssessment, saveDecision } from './lib/store.js';
-import { getCurrentUser, getIssue } from './lib/atlassian.js';
+import { buildSettingsRecord, effectiveSettings, readSettingsInput } from './lib/settings.js';
+import { getAssessment, saveDecision, saveSettings } from './lib/store.js';
+import { getCurrentUser, getIssue, getProject } from './lib/atlassian.js';
 import { describeError, isConsentError } from './lib/errors.js';
-import { loadClaimProjects, loadSavedForEpics } from './claims.js';
+import { STAFF_COSTS_ONLY } from './costs.js';
+import { checksForEpics, loadClaimProjects, loadCosts, loadLinkedPages, loadSavedForEpics, loadSettings } from './claims.js';
 
-export { listClaimProjects, getProjectEvidence, recordAssessments, getSavedAssessments } from './actions.js';
+export {
+  listClaimProjects,
+  getProjectEvidence,
+  recordAssessments,
+  getSavedAssessments,
+  calculateProjectCosts,
+  draftForm,
+} from './actions.js';
 
 /* ------------------------------------------------------------------ */
 /* 1. Rovo action: ping                                                */
@@ -64,29 +74,40 @@ const resolver = new Resolver();
 
 /**
  * The Projects tab: one row per epic in this Jira space, with hours inside the
- * claim period, linked Confluence pages, work items, the saved assessment and
- * the team's decision on it. It uses the same code as list-claim-projects and
- * get-saved-assessments, and reads Jira as the user. If the user hasn't yet
- * allowed the app's newest permissions, the NeedsAuthenticationError this
- * throws makes Forge show the "Allow access" prompt.
+ * claim period, linked Confluence pages, work items, the saved assessment,
+ * the team's decision on it, and the rule-based checks from src/checks.js.
+ * It uses the same code as list-claim-projects and get-saved-assessments,
+ * and reads Jira and Confluence as the user. The claim period is the one
+ * saved on the Settings tab, or the last calendar year until one is saved.
+ * If the user hasn't yet allowed the app's newest permissions, the
+ * NeedsAuthenticationError this throws makes Forge show the "Allow access" prompt.
  */
 resolver.define('getProjectsOverview', async ({ context }) => {
   const projectKey = context?.extension?.project?.key;
   if (!projectKey) {
     return { ok: false, error: 'This page did not receive a Jira space key.' };
   }
-  const period = DEFAULT_CLAIM_PERIOD;
   try {
-    const { children, projects } = await loadClaimProjects(projectKey, period);
-    const { records, decisions } = await loadSavedForEpics(
-      projectKey,
-      projects.map((project) => project.key)
-    );
-    const rows = buildOverviewRows({ projects, children, records, decisions });
+    const { settings } = await loadSettings(projectKey);
+    const period = settings.period;
+    const { epics, children, projects, remoteLinksByEpic } = await loadClaimProjects(projectKey, period, { withText: true });
+    const [{ records, decisions }, pagesByEpic] = await Promise.all([
+      loadSavedForEpics(
+        projectKey,
+        projects.map((project) => project.key)
+      ),
+      loadLinkedPages(epics, remoteLinksByEpic),
+    ]);
+    const checks = checksForEpics({ epics, children, pagesByEpic, period });
+    const rows = buildOverviewRows({ projects, children, records, decisions }).map((row) => ({
+      ...row,
+      checks: checks[row.key]?.checks ?? [],
+    }));
     return {
       ok: true,
       projectKey,
       period: { start: period.start, end: period.end },
+      periodSource: settings.periodSource,
       totalHours: roundHours(rows.reduce((sum, row) => sum + row.hoursInPeriod, 0)),
       rows,
     };
@@ -150,6 +171,74 @@ resolver.define('decideAssessment', async ({ payload, context }) => {
     if (isConsentError(err)) throw err;
     console.error('decideAssessment failed:', err);
     return { ok: false, error: describeError(err) };
+  }
+});
+
+/**
+ * The Costs tab: the cost rules from src/costs.js run on the approved
+ * assessments, the hours in the saved claim period and the saved rates, the
+ * same as the calculate-costs action.
+ */
+resolver.define('getCosts', async ({ context }) => {
+  const projectKey = context?.extension?.project?.key;
+  if (!projectKey) return { ok: false, error: 'This page did not receive a Jira space key.' };
+  try {
+    const costs = await loadCosts(projectKey);
+    if (!costs.ok) return { ok: false, needsSettings: true, error: costs.error };
+    return {
+      ok: true,
+      projectKey,
+      period: costs.period,
+      defaultRate: costs.settings.defaultRate,
+      ownRates: costs.settings.rates.length,
+      result: costs.result,
+      note: STAFF_COSTS_ONLY,
+    };
+  } catch (err) {
+    if (isConsentError(err)) throw err;
+    console.error('getCosts failed:', err);
+    return { ok: false, error: describeError(err) };
+  }
+});
+
+/** The Settings tab: what is saved for this Jira space, with defaults for anything missing. */
+resolver.define('getSettings', async ({ context }) => {
+  const projectKey = context?.extension?.project?.key;
+  if (!projectKey) return { ok: false, error: 'This page did not receive a Jira space key.' };
+  try {
+    const { settings } = await loadSettings(projectKey);
+    return { ok: true, projectKey, settings };
+  } catch (err) {
+    console.error('getSettings failed:', err);
+    return { ok: false, error: describeError(err) };
+  }
+});
+
+/**
+ * Saves the Settings tab. payload: { periodStart, periodEnd, defaultRate,
+ * rates: [{ accountId, rate }], confluenceSpaceKey }. Everything is checked
+ * first and nothing is saved if any of it is wrong. Who saved comes from
+ * Forge's context, never from the page. The person must be able to see the
+ * Jira space.
+ */
+resolver.define('saveSettings', async ({ payload, context }) => {
+  const projectKey = context?.extension?.project?.key;
+  const accountId = context?.accountId;
+  if (!projectKey || !accountId) {
+    return { ok: false, errors: ["The page couldn't tell who you are or which Jira space this is. Reload it and try again."] };
+  }
+  const input = readSettingsInput(payload, { projectKey });
+  if (!input.ok) return { ok: false, errors: input.errors };
+  try {
+    await getProject(projectKey);
+    const record = buildSettingsRecord({ projectKey, settings: input.settings, savedBy: accountId, savedAt: new Date().toISOString() });
+    await saveSettings(record);
+    console.log(`saveSettings: ${projectKey} ${record.periodStart} to ${record.periodEnd}, ${record.rates.length} own rates`);
+    return { ok: true, settings: effectiveSettings(record, { projectKey }) };
+  } catch (err) {
+    if (isConsentError(err)) throw err;
+    console.error('saveSettings failed:', err);
+    return { ok: false, errors: [describeError(err)] };
   }
 });
 

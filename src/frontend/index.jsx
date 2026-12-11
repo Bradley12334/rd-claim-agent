@@ -6,22 +6,30 @@
  *
  *   getProjectsOverview  one row per epic in this Jira space: hours in the
  *                        claim period, linked Confluence pages, work items,
- *                        the agent's saved assessment and the team's decision
+ *                        the agent's saved assessment, the team's decision
+ *                        and the rule-based checks
  *   decideAssessment     saves Approve or Reject for one epic's assessment
+ *   getCosts             the Costs tab: hours, cost range and the projects
+ *                        HMRC's form must describe
+ *   getSettings          the Settings tab's saved values, with defaults
+ *   saveSettings         saves the Settings tab
  *
- * The page has two tabs: Projects (the table) and About. The resolver reads
- * Jira as the person looking at the page, so they only see epics they can see
- * in Jira. Who approved or rejected is worked out by the resolver from Forge's
- * context, never sent from here.
+ * The page has four tabs: Projects, Costs, Settings and About. The resolver
+ * reads Jira as the person looking at the page, so they only see epics they
+ * can see in Jira. Who approved, rejected or saved settings is worked out by
+ * the resolver from Forge's context, never sent from here.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import ForgeReconciler, {
   Box,
   Button,
   ButtonGroup,
+  DatePicker,
   DynamicTable,
   ErrorMessage,
   Heading,
+  HelperMessage,
+  Icon,
   Inline,
   Label,
   Link,
@@ -43,7 +51,9 @@ import ForgeReconciler, {
   Tabs,
   Text,
   TextArea,
+  Textfield,
   User,
+  UserPicker,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 
@@ -69,6 +79,13 @@ const GUIDANCE = [
     url: 'https://www.gov.uk/hmrc-internal-manuals/corporate-intangibles-research-and-development-manual/cird81960',
   },
 ];
+
+/** HMRC's guidance on the Additional Information Form, where the rule for choosing projects comes from. */
+const AIF_GUIDANCE_URL =
+  'https://www.gov.uk/guidance/submit-detailed-information-before-you-claim-research-and-development-rd-tax-relief';
+
+/** The page's tabs, in order. */
+const TAB = { projects: 0, costs: 1, settings: 2, about: 3 };
 
 /** Lozenge colours (UI Kit appearances) and words for each stored value. */
 const ASSESSMENT_STYLE = {
@@ -126,6 +143,21 @@ function dateAndTime(iso) {
 /** "204 h", or "12.5 h". */
 function hoursText(hours) {
   return `${Number(hours || 0).toLocaleString('en-GB', { maximumFractionDigits: 2 })} h`;
+}
+
+/** "140 to 170 h", or "170 h" when both figures are the same. */
+function hoursRange(low, high) {
+  return low === high ? hoursText(high) : `${Number(low || 0).toLocaleString('en-GB', { maximumFractionDigits: 2 })} to ${hoursText(high)}`;
+}
+
+/** Whole pence as whole pounds: 2133000 gives "£21,330". */
+function pounds(pence) {
+  return `£${Math.round((Number(pence) || 0) / 100).toLocaleString('en-GB')}`;
+}
+
+/** 0.831 gives "83%". */
+function percent(ratio) {
+  return `${Math.round((Number(ratio) || 0) * 100)}%`;
 }
 
 /** "1 project" or "8 projects". */
@@ -265,6 +297,93 @@ const TABLE_HEAD = {
     { key: 'decision', content: 'Decision', width: 14 },
     { key: 'details', content: '', width: 8 },
   ],
+};
+
+/* ------------------------------------------------------------------ */
+/* Rule-based checks                                                   */
+/* ------------------------------------------------------------------ */
+
+/** The columns of the rule-based checks table, in the order src/checks.js runs them. */
+const CHECK_COLUMNS = [
+  { id: 'page', title: 'Confluence page linked' },
+  { id: 'uncertainty', title: 'Uncertainty named' },
+  { id: 'failedApproach', title: 'Failed approach recorded' },
+  { id: 'hours', title: 'Hours inside the period' },
+  { id: 'rndLabels', title: 'rnd labels backed up' },
+];
+const CHECKS_HEAD = {
+  cells: [
+    { key: 'project', content: 'Project (epic)', width: 15 },
+    ...CHECK_COLUMNS.map((column) => ({ key: column.id, content: column.title, width: 17 })),
+  ],
+};
+
+/** One check: a tick or a warning sign, the word for it, then the reason and any phrase that matched. */
+const CheckCell = ({ check }) => {
+  if (!check) return <Text size="small">Not run</Text>;
+  return (
+    <Stack space="space.050" alignInline="start">
+      <Inline space="space.050" alignBlock="center">
+        <Icon
+          glyph={check.passed ? 'status-success' : 'status-warning'}
+          color={check.passed ? 'color.icon.success' : 'color.icon.warning'}
+          label={check.passed ? 'Passed' : 'Warning'}
+          size="small"
+        />
+        <Text size="small">{check.passed ? 'Passed' : 'Warning'}</Text>
+      </Inline>
+      <Text size="small">{check.reason}</Text>
+    </Stack>
+  );
+};
+
+/**
+ * The rule-based checks for every epic, whether or not the agent has
+ * assessed it. They come from src/checks.js through getProjectsOverview.
+ */
+const RuleBasedChecks = ({ rows, loading }) => {
+  const tableRows = rows.map((row) => {
+    const checks = row.checks ?? [];
+    const byId = Object.fromEntries(checks.map((check) => [check.id, check]));
+    const warnings = checks.filter((check) => !check.passed).length;
+    return {
+      key: row.key,
+      cells: [
+        {
+          key: 'project',
+          content: (
+            <Stack space="space.050">
+              <Link href={`/browse/${row.key}`}>{row.key}</Link>
+              <Text size="small">{row.summary}</Text>
+              <Text size="small" color="color.text.subtlest">
+                {warnings ? count(warnings, 'warning') : 'No warnings'}
+              </Text>
+            </Stack>
+          ),
+        },
+        ...CHECK_COLUMNS.map((column) => ({ key: column.id, content: <CheckCell check={byId[column.id]} /> })),
+      ],
+    };
+  });
+
+  return (
+    <Stack space="space.150">
+      <Heading as="h2" size="medium">
+        Rule-based checks
+      </Heading>
+      <Text>
+        {'Simple text checks that work without Rovo. They look for set phrases in each epic, its work items, their ' +
+          'comments and its linked Confluence pages, and compare worklog dates with the claim period. They do not ' +
+          "understand the work: they are separate from the agent's assessment and decide nothing."}
+      </Text>
+      <DynamicTable
+        head={CHECKS_HEAD}
+        rows={tableRows}
+        isLoading={loading}
+        emptyView={<Text>{loading ? 'Running the checks…' : 'There are no epics to check.'}</Text>}
+      />
+    </Stack>
+  );
 };
 
 /* ------------------------------------------------------------------ */
@@ -460,7 +579,8 @@ const ProjectsTab = ({ overview, loading, loadError, notice, busy, onReload, onS
         <Inline space="space.200" alignBlock="center" spread="space-between" shouldWrap>
           <Text>
             {`${count(rows.length, 'project')} with ${hoursText(overview.totalHours)} logged in the claim period, ` +
-              `${longDate(overview.period.start)} to ${longDate(overview.period.end)}. ` +
+              `${longDate(overview.period.start)} to ${longDate(overview.period.end)}` +
+              `${overview.periodSource === 'default' ? ' (a default until you save your own on the Settings tab)' : ''}. ` +
               `${assessed} assessed, ${approved} approved, ${rejected} rejected.`}
           </Text>
           <Button appearance="subtle" onClick={onReload} isDisabled={loading}>
@@ -494,8 +614,383 @@ const ProjectsTab = ({ overview, loading, loadError, notice, busy, onReload, onS
         {"Each epic is one project. An assessment is R&D Claim Agent's comparison of the project's evidence with HMRC's " +
           `published R&D guidance. ${FINAL_WORD}`}
       </Text>
+
+      <RuleBasedChecks rows={rows} loading={loading} />
     </Stack>
   );
+};
+
+/** The Costs tab's tables. Widths are percentages of the table. */
+const COSTS_HEAD = {
+  cells: [
+    { key: 'project', content: 'Project (epic)', width: 30 },
+    { key: 'hours', content: 'Hours', width: 14 },
+    { key: 'low', content: 'Low cost', width: 12 },
+    { key: 'high', content: 'High cost', width: 12 },
+    { key: 'share', content: 'Share', width: 8 },
+    { key: 'form', content: 'On the form', width: 24 },
+  ],
+};
+const NOT_COUNTED_HEAD = {
+  cells: [
+    { key: 'project', content: 'Project (epic)', width: 35 },
+    { key: 'why', content: 'Why it does not count', width: 65 },
+  ],
+};
+
+/** "£45" or "£52.50" for a rate in pounds. */
+function rateText(rate) {
+  const value = Number(rate) || 0;
+  return `£${value.toLocaleString('en-GB', { minimumFractionDigits: value % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+}
+
+/**
+ * The Costs tab: hours and a cost range for each project that counts, the
+ * projects HMRC's Additional Information Form must describe, and why. All the
+ * numbers come from src/costs.js through the getCosts resolver.
+ */
+const CostsTab = ({ state, onReload, onOpenSettings }) => {
+  const { costs, loading, error, needsSettings } = state;
+
+  if (needsSettings) {
+    return (
+      <SectionMessage appearance="information" title="Save your settings first">
+        <Text>{error}</Text>
+        <Button onClick={onOpenSettings}>Open Settings</Button>
+      </SectionMessage>
+    );
+  }
+  if (error) {
+    return (
+      <SectionMessage appearance="error" title="The costs could not be worked out">
+        <Text>{error}</Text>
+        <Button onClick={onReload}>Try again</Button>
+      </SectionMessage>
+    );
+  }
+  if (!costs) return <Text>{loading ? 'Working out the costs…' : ''}</Text>;
+
+  const { result, period } = costs;
+  const projectRows = result.projects.map((project) => ({
+    key: project.key,
+    cells: [
+      {
+        key: 'project',
+        content: (
+          <Stack space="space.050">
+            <Link href={`/browse/${project.key}`}>{project.key}</Link>
+            <Text>{project.summary}</Text>
+          </Stack>
+        ),
+      },
+      { key: 'hours', content: <Text>{hoursRange(project.hoursLow, project.hoursHigh)}</Text> },
+      { key: 'low', content: <Text>{pounds(project.costLowPence)}</Text> },
+      { key: 'high', content: <Text>{pounds(project.costHighPence)}</Text> },
+      { key: 'share', content: <Text>{percent(project.share)}</Text> },
+      {
+        key: 'form',
+        content: project.chosen ? (
+          <Lozenge appearance="success" isBold>
+            Describe on the form
+          </Lozenge>
+        ) : (
+          <Text size="small">Not needed</Text>
+        ),
+      },
+    ],
+  }));
+  if (projectRows.length) {
+    projectRows.push({
+      key: 'total',
+      cells: [
+        { key: 'project', content: <Text>Total</Text> },
+        { key: 'hours', content: <Text>{hoursRange(result.totals.hoursLow, result.totals.hoursHigh)}</Text> },
+        { key: 'low', content: <Text>{pounds(result.totals.costLowPence)}</Text> },
+        { key: 'high', content: <Text>{pounds(result.totals.costHighPence)}</Text> },
+        { key: 'share', content: <Text>100%</Text> },
+        { key: 'form', content: <Text size="small">{`${count(result.chosen.keys.length, 'project')} to describe`}</Text> },
+      ],
+    });
+  }
+  const notCountedRows = result.notCounted.map((item) => ({
+    key: item.key,
+    cells: [
+      {
+        key: 'project',
+        content: (
+          <Stack space="space.050">
+            <Link href={`/browse/${item.key}`}>{item.key}</Link>
+            <Text size="small">{item.summary}</Text>
+          </Stack>
+        ),
+      },
+      { key: 'why', content: <Text size="small">{item.text}</Text> },
+    ],
+  }));
+
+  const counting = result.projects.length;
+  const shares =
+    `Together they cover ${percent(result.chosen.shareHigh)} of the high figure` +
+    (result.chosen.shareLow === null ? '.' : ` and ${percent(result.chosen.shareLow)} of the low figure.`);
+
+  return (
+    <Stack space="space.200">
+      <Inline space="space.200" alignBlock="center" spread="space-between" shouldWrap>
+        <Text>
+          {counting
+            ? `${count(counting, 'project')} ${counting === 1 ? 'counts' : 'count'}: the saved assessment says the evidence matches ` +
+              `the tests and the team approved it. Staff costs in the claim period, ${longDate(period.start)} to ` +
+              `${longDate(period.end)}: ${pounds(result.totals.costLowPence)} to ${pounds(result.totals.costHighPence)}.`
+            : 'No project counts yet. A project counts once its saved assessment says the evidence matches the tests and the ' +
+              'team approves it on the Projects tab.'}
+        </Text>
+        <Button appearance="subtle" onClick={onReload} isDisabled={loading}>
+          Refresh
+        </Button>
+      </Inline>
+
+      <DynamicTable
+        caption="Projects that count"
+        head={COSTS_HEAD}
+        rows={projectRows}
+        isLoading={loading}
+        emptyView={<Text>No project counts yet.</Text>}
+      />
+      <Text>{costs.note}</Text>
+
+      <Heading as="h2" size="medium">
+        Projects the form must describe
+      </Heading>
+      <Text>{result.rule.text}</Text>
+      {result.chosen.keys.length > 0 && <Text>{`${result.chosen.keys.join(', ')}. ${shares}`}</Text>}
+      <Link href={AIF_GUIDANCE_URL} openNewTab>
+        HMRC: submit detailed information before you claim R&D tax relief
+      </Link>
+
+      {result.warnings.length > 0 && (
+        <SectionMessage appearance="warning" title="Check these before relying on the figures">
+          <List type="unordered">
+            {result.warnings.map((warning, index) => (
+              <ListItem key={index}>{warning}</ListItem>
+            ))}
+          </List>
+        </SectionMessage>
+      )}
+
+      {notCountedRows.length > 0 && (
+        <DynamicTable caption={`Not counted (${notCountedRows.length})`} head={NOT_COUNTED_HEAD} rows={notCountedRows} />
+      )}
+
+      <Text size="small">
+        {'How the figures work: hours count when they were logged inside the claim period on a work item the saved ' +
+          'assessment labels direct or indirect. The high figure counts all of them; the low figure only labels with high ' +
+          `confidence. Cost is hours times each person's rate from the Settings tab, or the default rate of ` +
+          `${rateText(costs.defaultRate)} an hour${costs.ownRates ? ` (${count(costs.ownRates, 'person')} with their own rate)` : ''}.`}
+      </Text>
+      <Text size="small">{FINAL_WORD}</Text>
+    </Stack>
+  );
+};
+
+/** The Settings tab's rates per person table. */
+const RATES_HEAD = {
+  cells: [
+    { key: 'person', content: 'Person', width: 50 },
+    { key: 'rate', content: 'Hourly rate', width: 30 },
+    { key: 'remove', content: '', width: 20 },
+  ],
+};
+
+/**
+ * The Settings tab's form. It is only shown once the saved settings have
+ * loaded, because the date pickers and text boxes take their starting values
+ * once (defaultValue) and then keep what the person types.
+ */
+const SettingsForm = ({ settings, onSaved }) => {
+  const [periodStart, setPeriodStart] = useState(settings.period.start);
+  const [periodEnd, setPeriodEnd] = useState(settings.period.end);
+  const [defaultRate, setDefaultRate] = useState(settings.defaultRate === null ? '' : String(settings.defaultRate));
+  const [rates, setRates] = useState(settings.rates ?? []);
+  const [spaceKey, setSpaceKey] = useState(settings.confluenceSpaceKey ?? '');
+  const [person, setPerson] = useState(null); // the person chosen in the picker
+  const [personRate, setPersonRate] = useState('');
+  const [addRound, setAddRound] = useState(0); // a new value empties the picker and rate box
+  const [addError, setAddError] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState([]);
+  const [savedNow, setSavedNow] = useState(false);
+
+  const changed = (setter) => (value) => {
+    setter(value);
+    setSavedNow(false);
+  };
+
+  const addRate = () => {
+    setAddError(null);
+    const rate = Number(String(personRate).trim().replace(/^£\s*/, '').replace(/,/g, ''));
+    if (!person?.id) return setAddError('Choose a person first.');
+    if (!String(personRate).trim() || !Number.isFinite(rate) || rate <= 0) return setAddError(`Enter ${person.name || 'their'}'s hourly rate in pounds.`);
+    if (rates.some((entry) => entry.accountId === person.id)) {
+      return setAddError(`${person.name || 'That person'} already has a rate. Remove it first to change it.`);
+    }
+    setRates((current) => [...current, { accountId: person.id, rate }]);
+    setPerson(null);
+    setPersonRate('');
+    setAddRound((round) => round + 1);
+    setSavedNow(false);
+    return undefined;
+  };
+
+  const removeRate = (accountId) => {
+    setRates((current) => current.filter((entry) => entry.accountId !== accountId));
+    setSavedNow(false);
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setErrors([]);
+    setSavedNow(false);
+    try {
+      const result = await invoke('saveSettings', { periodStart, periodEnd, defaultRate, rates, confluenceSpaceKey: spaceKey });
+      if (result?.ok) {
+        setSavedNow(true);
+        onSaved(result.settings);
+      } else {
+        setErrors(result?.errors?.length ? result.errors : ['The settings were not saved.']);
+      }
+    } catch (err) {
+      setErrors([messageOf(err)]);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const rateRows = rates.map((entry) => ({
+    key: entry.accountId,
+    cells: [
+      { key: 'person', content: <User accountId={entry.accountId} /> },
+      { key: 'rate', content: <Text>{`${rateText(entry.rate)} an hour`}</Text> },
+      {
+        key: 'remove',
+        content: (
+          <Button appearance="subtle" spacing="compact" onClick={() => removeRate(entry.accountId)}>
+            Remove
+          </Button>
+        ),
+      },
+    ],
+  }));
+
+  return (
+    <Stack space="space.300">
+      <Text>
+        These settings are shared by everyone who uses the R&D claim page and R&D Claim Agent in this Jira space. The
+        Projects and Costs tabs and the agent use them whenever no other dates are given.
+      </Text>
+
+      <Stack space="space.100">
+        <Heading as="h2" size="medium">
+          Claim period
+        </Heading>
+        <Text>Usually the company's accounting period, up to 12 months. Hours count when their worklog starts on a day inside it.</Text>
+        <Inline space="space.300" shouldWrap>
+          <Stack space="space.050">
+            <Label labelFor="period-start">First day</Label>
+            <DatePicker id="period-start" name="period-start" locale="en-GB" defaultValue={periodStart} onChange={changed(setPeriodStart)} />
+          </Stack>
+          <Stack space="space.050">
+            <Label labelFor="period-end">Last day</Label>
+            <DatePicker id="period-end" name="period-end" locale="en-GB" defaultValue={periodEnd} onChange={changed(setPeriodEnd)} />
+          </Stack>
+        </Inline>
+      </Stack>
+
+      <Stack space="space.100">
+        <Heading as="h2" size="medium">
+          Hourly rates
+        </Heading>
+        <Label labelFor="default-rate">Default hourly rate (£)</Label>
+        <Textfield
+          id="default-rate"
+          name="default-rate"
+          width="small"
+          placeholder="45"
+          defaultValue={defaultRate}
+          onChange={(event) => changed(setDefaultRate)(event?.target?.value ?? '')}
+        />
+        <HelperMessage>The staff cost of an hour of work, used for everyone without their own rate below.</HelperMessage>
+
+        <Text>Rates per person are optional. A person's rate replaces the default for the hours they logged.</Text>
+        {rateRows.length > 0 && <DynamicTable head={RATES_HEAD} rows={rateRows} />}
+        <Inline space="space.200" alignBlock="end" shouldWrap>
+          <UserPicker key={`person-${addRound}`} name="rate-person" label="Person" placeholder="Choose a person" onChange={(user) => setPerson(user ?? null)} />
+          <Stack space="space.050">
+            <Label labelFor="person-rate">Their hourly rate (£)</Label>
+            <Textfield
+              key={`rate-${addRound}`}
+              id="person-rate"
+              name="person-rate"
+              width="small"
+              onChange={(event) => setPersonRate(event?.target?.value ?? '')}
+            />
+          </Stack>
+          <Button onClick={addRate}>Add rate</Button>
+        </Inline>
+        {addError && <ErrorMessage>{addError}</ErrorMessage>}
+      </Stack>
+
+      <Stack space="space.100">
+        <Heading as="h2" size="medium">
+          Confluence space for the form draft
+        </Heading>
+        <Label labelFor="space-key">Confluence space key</Label>
+        <Textfield id="space-key" name="space-key" width="small" defaultValue={spaceKey} onChange={(event) => changed(setSpaceKey)(event?.target?.value ?? '')} />
+        <HelperMessage>R&D Claim Agent creates the form draft page in this space. It starts as this Jira space's key.</HelperMessage>
+      </Stack>
+
+      {errors.length > 0 && (
+        <Stack space="space.050">
+          {errors.map((error, index) => (
+            <ErrorMessage key={index}>{error}</ErrorMessage>
+          ))}
+        </Stack>
+      )}
+      {savedNow && (
+        <SectionMessage appearance="success" title="Settings saved">
+          <Text>The Projects and Costs tabs and R&D Claim Agent now use these settings.</Text>
+        </SectionMessage>
+      )}
+      <Inline space="space.200" alignBlock="center" shouldWrap>
+        <LoadingButton appearance="primary" isLoading={saving} onClick={save}>
+          Save settings
+        </LoadingButton>
+        {settings.savedAt ? (
+          <Inline space="space.050" alignBlock="center">
+            <Text size="small">Last saved by</Text>
+            {settings.savedBy ? <User accountId={settings.savedBy} /> : <Text size="small">someone</Text>}
+            <Text size="small">{dateAndTime(settings.savedAt)}</Text>
+          </Inline>
+        ) : (
+          <Text size="small">Not saved yet: the page is using a default claim period.</Text>
+        )}
+      </Inline>
+    </Stack>
+  );
+};
+
+/** The Settings tab: the form once the saved settings have loaded. */
+const SettingsTab = ({ state, onSaved, onReload }) => {
+  if (state.error) {
+    return (
+      <SectionMessage appearance="error" title="The settings could not be loaded">
+        <Text>{state.error}</Text>
+        <Button onClick={onReload}>Try again</Button>
+      </SectionMessage>
+    );
+  }
+  if (!state.settings) return <Text>{state.loading ? 'Loading the settings…' : ''}</Text>;
+  // A new key after each load starts the form again from what is saved.
+  return <SettingsForm key={`settings-${state.version}`} settings={state.settings} onSaved={onSaved} />;
 };
 
 /** The About tab: what the page is for and how to use it. */
@@ -507,19 +1002,36 @@ const AboutTab = () => (
     <Text>
       Each epic in this Jira space is one project. For each one, the Projects tab shows the hours logged in the claim
       period, the linked Confluence pages and, once saved, R&D Claim Agent's assessment: its comparison of the project's
-      evidence with HMRC's published R&D guidance, test by test, with a label for each work item.
+      evidence with HMRC's published R&D guidance, test by test, with a label for each work item. Under the table,
+      rule-based checks look for set phrases and hours outside the claim period. They work without Rovo.
+    </Text>
+    <Text>
+      The Costs tab totals the hours and staff costs of the projects whose assessment the team approved, and names the
+      projects HMRC's Additional Information Form must describe. The Settings tab holds the claim period, the hourly
+      rates and the Confluence space for the form draft.
     </Text>
 
     <Heading as="h2" size="medium">
       How to assess a project
     </Heading>
     <List type="ordered">
+      <ListItem>Save your claim period and hourly rates on the Settings tab.</ListItem>
       <ListItem>Open Ask Rovo in Jira and start a chat with R&D Claim Agent.</ListItem>
       <ListItem>Ask it to compare a project's evidence with HMRC's published R&D guidance.</ListItem>
       <ListItem>Check its answer. If you agree with it, ask it to save the assessment.</ListItem>
       <ListItem>Come back here and approve or reject the assessment. A rejection needs a short reason.</ListItem>
     </List>
     <Text>Saving a new assessment of an epic replaces the old one and clears the decision on it.</Text>
+
+    <Heading as="h2" size="medium">
+      How to draft the form answers
+    </Heading>
+    <Text>
+      Once the team has approved its assessments, ask R&D Claim Agent for a draft of the Additional Information Form
+      answers. It writes the answers for the projects on the Costs tab marked "Describe on the form" as a page in the
+      Confluence space on the Settings tab, with every sentence linked to the work items or pages it relies on. The page
+      lists anything a person must check, such as sentences without a source. The team and its adviser edit it.
+    </Text>
 
     <Heading as="h2" size="medium">
       The guidance
@@ -556,6 +1068,11 @@ const App = () => {
   const [detailsKey, setDetailsKey] = useState(null); // the epic whose details are open
   const [rejectKey, setRejectKey] = useState(null); // the epic being rejected
   const [rejectError, setRejectError] = useState(null);
+  const [tab, setTab] = useState(TAB.projects); // the open tab
+  // The Costs tab loads when it is first opened, and again after anything that changes the figures.
+  const [costsState, setCostsState] = useState({ costs: null, loading: false, error: null, needsSettings: false, stale: true });
+  // version goes up on every load of the settings, so the form starts again from what is saved.
+  const [settingsState, setSettingsState] = useState({ settings: null, loading: true, error: null, version: 0 });
 
   // Loads (or reloads) every row from the resolver.
   const load = useCallback(async () => {
@@ -577,9 +1094,61 @@ const App = () => {
     }
   }, []);
 
+  // Loads (or reloads) the Costs tab's figures.
+  const loadCosts = useCallback(async () => {
+    setCostsState((current) => ({ ...current, loading: true, error: null, needsSettings: false, stale: false }));
+    try {
+      const result = await invoke('getCosts');
+      if (result?.ok) {
+        setCostsState({ costs: result, loading: false, error: null, needsSettings: false, stale: false });
+      } else {
+        setCostsState({
+          costs: null,
+          loading: false,
+          error: result?.error ?? 'The costs could not be worked out.',
+          needsSettings: Boolean(result?.needsSettings),
+          stale: false,
+        });
+      }
+    } catch (err) {
+      setCostsState({ costs: null, loading: false, error: messageOf(err), needsSettings: false, stale: false });
+    }
+  }, []);
+
+  // Loads (or reloads) the saved settings.
+  const loadSettings = useCallback(async () => {
+    setSettingsState((current) => ({ ...current, loading: true, error: null }));
+    try {
+      const result = await invoke('getSettings');
+      if (result?.ok) {
+        setSettingsState((current) => ({ settings: result.settings, loading: false, error: null, version: current.version + 1 }));
+      } else {
+        setSettingsState((current) => ({ ...current, loading: false, error: result?.error ?? 'The settings could not be loaded.' }));
+      }
+    } catch (err) {
+      setSettingsState((current) => ({ ...current, loading: false, error: messageOf(err) }));
+    }
+  }, []);
+
   useEffect(() => {
     load();
-  }, [load]);
+    loadSettings();
+  }, [load, loadSettings]);
+
+  // Opening the Costs tab loads its figures when they are missing or out of date.
+  useEffect(() => {
+    if (tab === TAB.costs && costsState.stale && !costsState.loading) loadCosts();
+  }, [tab, costsState.stale, costsState.loading, loadCosts]);
+
+  /** Anything that changes the figures marks the Costs tab out of date. */
+  const costsChanged = () => setCostsState((current) => ({ ...current, stale: true }));
+
+  /** After saving settings: keep them, and reload the projects and costs, which depend on them. */
+  const settingsSaved = (settings) => {
+    setSettingsState((current) => ({ ...current, settings }));
+    costsChanged();
+    load();
+  };
 
   /**
    * Saves a decision through the resolver. It sends the time the assessment
@@ -601,6 +1170,7 @@ const App = () => {
           ...current,
           rows: current.rows.map((item) => (item.key === row.key ? { ...item, decision: result.decision } : item)),
         }));
+        costsChanged();
         return { ok: true };
       }
       if (result?.stale) {
@@ -645,9 +1215,11 @@ const App = () => {
 
   return (
     <Stack space="space.200">
-      <Tabs id="rd-claim-tabs">
+      <Tabs id="rd-claim-tabs" selected={tab} onChange={(index) => setTab(index)}>
         <TabList>
           <Tab>Projects</Tab>
+          <Tab>Costs</Tab>
+          <Tab>Settings</Tab>
           <Tab>About</Tab>
         </TabList>
         <TabPanel>
@@ -663,6 +1235,16 @@ const App = () => {
               onApprove={approve}
               onReject={openReject}
             />
+          </Box>
+        </TabPanel>
+        <TabPanel>
+          <Box paddingBlockStart="space.200">
+            <CostsTab state={costsState} onReload={loadCosts} onOpenSettings={() => setTab(TAB.settings)} />
+          </Box>
+        </TabPanel>
+        <TabPanel>
+          <Box paddingBlockStart="space.200">
+            <SettingsTab state={settingsState} onSaved={settingsSaved} onReload={loadSettings} />
           </Box>
         </TabPanel>
         <TabPanel>

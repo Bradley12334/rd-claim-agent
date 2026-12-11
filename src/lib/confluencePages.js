@@ -1,81 +1,89 @@
 /**
- * Creating a page in Confluence from the Jira app (Confluence REST API v2).
+ * Writing the form draft page in Confluence (REST API v2), as the person
+ * using the agent, so Confluence only lets them write where they may add
+ * pages, and the page history shows them as its author.
  *
- * This is the code behind evening 1's "Test Confluence write" button, kept
- * for evening 7, when the app writes the claim notes page for the team. The
- * button itself is gone from the R&D claim page, and nothing calls this yet.
+ * Evening 1's "Test Confluence write" button showed that a page can be created
+ * this way from the Jira app. The button is gone; draft-form uses these.
  */
 import api, { route } from '@forge/api';
+import { readJson } from './atlassian.js';
+
+const JSON_HEADERS = { Accept: 'application/json' };
+
+/** The site address from Confluence's _links.base, such as https://example.atlassian.net/wiki. */
+export function siteFromWikiBase(base) {
+  const text = String(base ?? '').trim().replace(/\/+$/, '');
+  if (!/^https:\/\/[^/]+/.test(text)) return '';
+  return text.replace(/\/wiki$/, '');
+}
 
 /**
- * Creates a page in a Confluence space. If a page with the same title
- * already exists, retries once with the time added to the title.
- *
- *   mode:     'asUser' (the default, the safer choice) or 'asApp'
- *   spaceKey: the Confluence space key, such as FL
- *   title:    the page title
- *   storage:  the page body in Confluence storage format (XHTML)
- *
- * Returns { ok: true, mode, page: { id, title, url } } or
- * { ok: false, mode, step, status, error }. NeedsAuthenticationError is
- * thrown, so the caller can let Forge ask the user to allow access.
+ * A Confluence space by key (GET /wiki/api/v2/spaces?keys=), as
+ * { id, key, name, siteBase }, or null when the person can't see one.
  */
-export async function createConfluencePage({ mode = 'asUser', spaceKey, title, storage }) {
-  const client = mode === 'asApp' ? api.asApp() : api.asUser();
-
-  // Step 1: the v2 pages API needs the space's numeric id, so find it by key.
-  const spaceRes = await client.requestConfluence(route`/wiki/api/v2/spaces?keys=${spaceKey}`, {
-    headers: { Accept: 'application/json' },
-  });
-  if (!spaceRes.ok) {
-    return { mode, ok: false, step: 'find space', status: spaceRes.status, error: await safeText(spaceRes) };
-  }
-  const space = (await spaceRes.json())?.results?.[0];
-  if (!space) {
-    return { mode, ok: false, step: 'find space', status: 404, error: `No Confluence space with key ${spaceKey} is visible.` };
-  }
-
-  // Step 2: create the page. Confluence refuses a duplicate title in a
-  // space, so on that error add the time and retry once.
-  let res = await postPage(client, space.id, title, storage);
-  if (!res.ok && res.status === 400) {
-    const firstError = await safeText(res);
-    if (!/already exists/i.test(firstError)) {
-      return { mode, ok: false, step: 'create page', status: 400, error: firstError };
-    }
-    res = await postPage(client, space.id, `${title} ${new Date().toISOString().slice(11, 19)}`, storage);
-  }
-  if (!res.ok) {
-    return { mode, ok: false, step: 'create page', status: res.status, error: await safeText(res) };
-  }
-
-  const page = await res.json();
-  return {
-    mode,
-    ok: true,
-    page: {
-      id: page.id,
-      title: page.title,
-      // _links.base is the site's /wiki URL and _links.webui the page path.
-      url: page?._links?.base && page?._links?.webui ? `${page._links.base}${page._links.webui}` : null,
-    },
-  };
+export async function findSpace(spaceKey) {
+  const res = await api.asUser().requestConfluence(route`/wiki/api/v2/spaces?keys=${spaceKey}&limit=5`, { headers: JSON_HEADERS });
+  const body = await readJson(res, `Finding Confluence space ${spaceKey}`);
+  const space = (body?.results ?? []).find((item) => String(item?.key ?? '').toUpperCase() === spaceKey.toUpperCase());
+  if (!space) return null;
+  return { id: String(space.id), key: space.key, name: space.name ?? '', siteBase: siteFromWikiBase(body?._links?.base) };
 }
 
-/** Sends the create-page request (storage format body). */
-function postPage(client, spaceId, title, storage) {
-  return client.requestConfluence(route`/wiki/api/v2/pages`, {
+/**
+ * The current page with exactly this title in a space, as { id, version },
+ * or null (GET /wiki/api/v2/pages?space-id=&title=).
+ */
+export async function findPageByTitle(spaceId, title) {
+  const res = await api
+    .asUser()
+    .requestConfluence(route`/wiki/api/v2/pages?space-id=${spaceId}&title=${title}&status=current&limit=5`, { headers: JSON_HEADERS });
+  const body = await readJson(res, `Looking for the page "${title}"`);
+  const page = (body?.results ?? []).find((item) => item?.title === title);
+  if (!page) return null;
+  let version = Number(page?.version?.number);
+  if (!Number.isFinite(version)) {
+    const full = await readJson(
+      await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${page.id}`, { headers: JSON_HEADERS }),
+      `Reading the page "${title}"`
+    );
+    version = Number(full?.version?.number) || 1;
+  }
+  return { id: String(page.id), version };
+}
+
+/** Creates a page at the top level of a space, with a body in storage format (POST /wiki/api/v2/pages). */
+export async function createPage({ spaceId, title, storage }) {
+  const res = await api.asUser().requestConfluence(route`/wiki/api/v2/pages`, {
     method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    headers: { ...JSON_HEADERS, 'Content-Type': 'application/json' },
     body: JSON.stringify({ spaceId, status: 'current', title, body: { representation: 'storage', value: storage } }),
   });
+  return pageResult(await readJson(res, `Creating the page "${title}"`));
 }
 
-/** Reads a response body as text without throwing, trimmed for display. */
-async function safeText(res) {
-  try {
-    return (await res.text()).slice(0, 600);
-  } catch {
-    return '(no response body)';
-  }
+/** Saves a new version of a page with a new body (PUT /wiki/api/v2/pages/{id}). version is the new version number. */
+export async function updatePage({ pageId, title, storage, version }) {
+  const res = await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${pageId}`, {
+    method: 'PUT',
+    headers: { ...JSON_HEADERS, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      id: pageId,
+      status: 'current',
+      title,
+      body: { representation: 'storage', value: storage },
+      version: { number: version, message: 'Updated by R&D Claim Agent' },
+    }),
+  });
+  return pageResult(await readJson(res, `Updating the page "${title}"`));
+}
+
+/** What the caller needs from a page answer: id, version and the parts of its address. */
+function pageResult(page) {
+  return {
+    id: String(page?.id ?? ''),
+    version: Number(page?.version?.number) || null,
+    webui: page?._links?.webui ?? '',
+    base: page?._links?.base ?? '',
+  };
 }

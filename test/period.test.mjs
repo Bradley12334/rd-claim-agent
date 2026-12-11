@@ -65,3 +65,13 @@ test('hoursInPeriod rounds to two decimal places and skips worklogs without a da
   assert.equal(hoursInPeriod(worklogs, '2025-01-01', '2025-12-31'), 0.33);
   assert.equal(roundHours(1 / 3 + 1 / 3 + 1 / 3), 1);
 });
+
+test('defaultClaimPeriod is the last full calendar year', async () => {
+  const { defaultClaimPeriod, lastDayOfTwelveMonths } = await import('../src/lib/period.js');
+  assert.deepEqual(defaultClaimPeriod(new Date('2026-12-11T12:00:00Z')), { start: '2025-01-01', end: '2025-12-31' });
+  assert.deepEqual(defaultClaimPeriod(new Date('2027-01-01T00:00:00Z')), { start: '2026-01-01', end: '2026-12-31' });
+  assert.equal(lastDayOfTwelveMonths('2025-01-01'), '2025-12-31');
+  assert.equal(lastDayOfTwelveMonths('2024-04-06'), '2025-04-05');
+  assert.equal(lastDayOfTwelveMonths('2024-02-29'), '2025-02-28');
+  assert.equal(lastDayOfTwelveMonths('2023-03-01'), '2024-02-29');
+});
