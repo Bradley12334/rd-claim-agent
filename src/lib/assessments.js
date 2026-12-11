@@ -210,22 +210,41 @@ export function parseIssueLabels(input, { epicKey, childKeys = [] }) {
 }
 
 /**
+ * How a test's result can be written after its name:
+ *   with a separator: "Advance: met", "Uncertainty test - not met", "**Resolution:** unclear", "Advance (met)"
+ *   without one, only the result words: "Advance not met; ..." (models sometimes drop the colon)
+ * Yes and no only count after a separator, so prose such as "the uncertainty
+ * was no longer..." is never read as a result.
+ */
+const TEST_PATTERN = new RegExp(
+  String.raw`\b(advance|uncertainty|resolution)\b[*_]*(?:\s+test)?[*_]*` +
+    String.raw`(?:\s*[:=\-–—(][*_]*\s*(not met|partly met|partially met|met|missed|unclear|yes|no)` +
+    String.raw`|\s+(not met|partly met|partially met|met|missed|unclear))\b`,
+  'gi'
+);
+
+/**
  * Reads the result of each test from the agent's testsSummary, which the
  * prompt asks for as one line per test, such as "Advance: met. ...".
  * Returns { advance, uncertainty, resolution }, each met, not met, unclear or
- * null when the summary doesn't say.
+ * null when the summary doesn't say. The first mention of a test counts.
  */
 export function parseTests(summary) {
   const tests = Object.fromEntries(TESTS.map((test) => [test.id, null]));
   if (typeof summary !== 'string') return tests;
-  const pattern = /\b(advance|uncertainty|resolution)\b\s*(?:test)?\s*[:=\-–—]\s*(not met|partly met|partially met|met|missed|unclear|yes|no)\b/gi;
-  for (const match of summary.matchAll(pattern)) {
+  for (const match of summary.matchAll(TEST_PATTERN)) {
     const id = match[1].toLowerCase();
     if (tests[id]) continue;
-    const word = match[2].toLowerCase();
+    const word = (match[2] ?? match[3]).toLowerCase();
     tests[id] = ['met', 'yes'].includes(word) ? 'met' : ['not met', 'missed', 'no'].includes(word) ? 'not met' : 'unclear';
   }
   return tests;
+}
+
+/** The names of the tests that a summary gives no result for, such as ['Uncertainty']. */
+export function missingTests(summary) {
+  const tests = parseTests(summary);
+  return TESTS.filter((test) => !tests[test.id]).map((test) => test.name);
 }
 
 /** Warnings as a list: one per line, bullets and numbering taken off, "none" dropped. */

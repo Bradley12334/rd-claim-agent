@@ -13,6 +13,7 @@ import {
   currentDecision,
   decisionKey,
   labelCounts,
+  missingTests,
   normaliseAssessment,
   normaliseConfidence,
   normaliseLabel,
@@ -125,6 +126,22 @@ test('parseTests reads each test from the summary lines', () => {
   // The first mention of a test wins; tests the summary doesn't state are null.
   assert.deepEqual(parseTests('Uncertainty: met. Later: uncertainty: not met.'), { advance: null, uncertainty: 'met', resolution: null });
   assert.deepEqual(parseTests(undefined), { advance: null, uncertainty: null, resolution: null });
+});
+
+test('parseTests also reads results written without a colon, but never prose', () => {
+  assert.deepEqual(parseTests('Advance not met; layout work. Uncertainty not met; a user research question. Resolution not met; routine design.'), {
+    advance: 'not met',
+    uncertainty: 'not met',
+    resolution: 'not met',
+  });
+  assert.deepEqual(parseTests('**Advance:** met\n**Uncertainty**: met\nResolution (unclear)'), { advance: 'met', uncertainty: 'met', resolution: 'unclear' });
+  assert.deepEqual(parseTests('Advance: met. The uncertainty was no longer open after ABC-6.'), { advance: 'met', uncertainty: null, resolution: null });
+});
+
+test('missingTests names the tests a summary gives no result for', () => {
+  assert.deepEqual(missingTests('Advance: met.\nUncertainty: met.\nResolution: met.'), []);
+  assert.deepEqual(missingTests('Advance: met. The uncertainty was no longer open after ABC-6.'), ['Uncertainty', 'Resolution']);
+  assert.deepEqual(missingTests(''), ['Advance', 'Uncertainty', 'Resolution']);
 });
 
 test('splitWarnings makes a list without bullets, numbers or "none"', () => {

@@ -28,6 +28,7 @@ import {
   buildAssessmentRecord,
   cleanLines,
   labelCounts,
+  missingTests,
   normaliseAssessment,
   parseIssueLabels,
 } from './lib/assessments.js';
@@ -152,6 +153,14 @@ export async function recordAssessments(payload, requestContext) {
         error:
           'Nothing was saved: testsSummary is empty. Give one line per test, starting Advance:, Uncertainty: and ' +
           'Resolution:, each followed by met, not met or unclear and a short reason.',
+      };
+    }
+    const missing = missingTests(testsSummary);
+    if (missing.length) {
+      return {
+        error:
+          `Nothing was saved: testsSummary gives no result for ${missing.join(', ')}. Put each test on its own line, ` +
+          'starting Advance:, Uncertainty: and Resolution:, each followed by met, not met or unclear and a short reason.',
       };
     }
 

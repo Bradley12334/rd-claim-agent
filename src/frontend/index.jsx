@@ -232,10 +232,12 @@ const DecisionCell = ({ row, busy, onApprove, onReject }) => {
     );
   }
 
+  // alignInline="start" keeps the lozenge and buttons at their own width
+  // instead of stretching across the column.
   return (
-    <Stack space="space.100">
+    <Stack space="space.100" alignInline="start">
       {style ? (
-        <Stack space="space.050">
+        <Stack space="space.050" alignInline="start">
           <Lozenge appearance={style.appearance} isBold>
             {style.text}
           </Lozenge>
@@ -347,11 +349,8 @@ const DetailsModal = ({ row, onClose }) => {
             </SectionMessage>
           )}
 
-          <Heading as="h3" size="small">
-            {`Work items (${row.workItems.length})`}
-          </Heading>
           <DynamicTable
-            caption={`Work items of ${row.key}`}
+            caption={`Work items (${row.workItems.length})`}
             head={WORK_ITEMS_HEAD}
             rows={workItemRows}
             emptyView={<Text>This epic has no work items.</Text>}

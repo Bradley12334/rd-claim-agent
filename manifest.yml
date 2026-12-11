@@ -9,6 +9,14 @@ modules:
         team and its adviser review everything and make every decision.
       # The prompt is in prompts/agent.md (resource agent-prompt, below).
       prompt: resource:agent-prompt;agent.md
+      # Rovo suggests follow-up questions after each answer. This keeps them in
+      # the same framing as the prompt.
+      followUpPrompt: >
+        Suggest short follow-up questions the user might ask next about their
+        team's evidence in Jira and Confluence, how it compares with HMRC's
+        published R&D guidance, or saving and reviewing assessments. Never
+        suggest drafting or filing a claim, rewording the team's records, or
+        asking what can be claimed.
       # Conversation starters must be 85 characters or fewer.
       conversationStarters:
         - Which projects did we work on between 1 January and 31 December 2025?
