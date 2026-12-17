@@ -16,6 +16,9 @@
  *                        HMRC's six headings
  *   getSettings          the Settings tab's saved values, with defaults
  *   saveSettings         saves the Settings tab
+ *   exportAssessments    the Settings tab's Show saved assessments button:
+ *                        every saved assessment as JSON, to score on your
+ *                        own computer with scripts/eval.mjs
  *
  * The page has four tabs: Projects, Costs, Settings and About. The resolver
  * reads Jira as the person looking at the page, so they only see epics they
@@ -1037,7 +1040,65 @@ const SettingsForm = ({ settings, onSaved }) => {
   );
 };
 
-/** The Settings tab: the form once the saved settings have loaded. */
+/**
+ * The Settings tab's Show saved assessments section. The button fetches every
+ * saved assessment in this Jira space, with its work item labels, and shows
+ * it as JSON in a read-only box to copy from. Saved to a file, the JSON is
+ * scored against an answer key on your own computer (scripts/eval.mjs), so
+ * the answer key never goes near the site.
+ */
+const SavedAssessmentsExport = () => {
+  const [state, setState] = useState({ loading: false, error: null, data: null });
+
+  const show = async () => {
+    setState((current) => ({ ...current, loading: true, error: null }));
+    try {
+      const result = await invoke('exportAssessments');
+      if (result?.ok) setState({ loading: false, error: null, data: result.data });
+      else setState({ loading: false, error: result?.error ?? 'The saved assessments could not be loaded.', data: null });
+    } catch (err) {
+      setState({ loading: false, error: messageOf(err), data: null });
+    }
+  };
+
+  const { data } = state;
+  return (
+    <Stack space="space.100">
+      <Heading as="h2" size="medium">
+        Saved assessments
+      </Heading>
+      <Text>
+        Every assessment the agent saved in this Jira space, with its work item labels, as JSON. Copy it into a file to
+        check the agent against your own answers.
+      </Text>
+      <Inline space="space.200" alignBlock="center" shouldWrap>
+        <LoadingButton isLoading={state.loading} onClick={show}>
+          {data ? 'Show them again' : 'Show saved assessments'}
+        </LoadingButton>
+      </Inline>
+      {state.error && <ErrorMessage>{state.error}</ErrorMessage>}
+      {data && (
+        <Stack space="space.050">
+          <Label labelFor="saved-assessments">{`${count(data.savedCount, 'saved assessment')}, ${count(data.labelCount, 'work item label')}`}</Label>
+          {/* A new key for each export starts the box again with the new text. */}
+          <TextArea
+            key={data.exportedAt}
+            id="saved-assessments"
+            name="saved-assessments"
+            isReadOnly
+            isMonospaced
+            resize="vertical"
+            minimumRows={12}
+            defaultValue={JSON.stringify(data, null, 2)}
+          />
+          <HelperMessage>Click in the box, select all and copy.</HelperMessage>
+        </Stack>
+      )}
+    </Stack>
+  );
+};
+
+/** The Settings tab: the form once the saved settings have loaded, then the Show saved assessments section. */
 const SettingsTab = ({ state, onSaved, onReload }) => {
   if (state.error) {
     return (
@@ -1048,8 +1109,13 @@ const SettingsTab = ({ state, onSaved, onReload }) => {
     );
   }
   if (!state.settings) return <Text>{state.loading ? 'Loading the settings…' : ''}</Text>;
-  // A new key after each load starts the form again from what is saved.
-  return <SettingsForm key={`settings-${state.version}`} settings={state.settings} onSaved={onSaved} />;
+  return (
+    <Stack space="space.500">
+      {/* A new key after each load starts the form again from what is saved. */}
+      <SettingsForm key={`settings-${state.version}`} settings={state.settings} onSaved={onSaved} />
+      <SavedAssessmentsExport />
+    </Stack>
+  );
 };
 
 /** The About tab: what the page is for and how to use it. */

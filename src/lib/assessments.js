@@ -425,3 +425,54 @@ export function buildOverviewRows({ projects = [], children = [], records = {}, 
 export function byEpicKey(values = []) {
   return Object.fromEntries(values.filter((value) => value?.epicKey).map((value) => [value.epicKey, value]));
 }
+
+/* ------------------------------------------------------------------ */
+/* Export for scoring                                                  */
+/* ------------------------------------------------------------------ */
+
+/** Names the shape of the export, so the scoring script can tell it was given the right file. */
+export const EXPORT_FORMAT = 'rd-claim-agent saved assessments, version 1';
+
+/**
+ * Every saved assessment in a Jira space as one plain object, for the
+ * Settings tab's Show saved assessments button. A person copies the JSON
+ * into a file and scores it on their own computer against an answer key
+ * (scripts/eval.mjs), so no answer key ever goes near the site.
+ *
+ *   projectKey: the Jira space
+ *   epics:      the epics the user can see, in key order, as Jira sent them
+ *   records:    { [epicKey]: saved assessment }
+ *   decisions:  { [epicKey]: saved decision }
+ *   exportedAt: an ISO date and time
+ *
+ * Names and account ids are left out: the scoring needs none of them.
+ */
+export function buildAssessmentExport({ projectKey, epics = [], records = {}, decisions = {}, exportedAt }) {
+  const saved = epics.filter((epic) => records[epic.key]);
+  const assessments = saved.map((epic) => {
+    const record = records[epic.key];
+    const decision = currentDecision(record, decisions[epic.key]);
+    return {
+      epicKey: record.epicKey,
+      epicSummary: record.epicSummary ?? epic.fields?.summary ?? '',
+      assessment: record.assessment,
+      tests: record.tests,
+      testsSummary: record.testsSummary,
+      warnings: record.warnings ?? [],
+      issueLabels: (record.issueLabels ?? []).map(({ key, label, confidence, reason }) => ({ key, label, confidence, reason })),
+      unlabelled: record.unlabelled ?? [],
+      savedAt: record.savedAt,
+      decision: decision ? decision.decision : 'No decision yet',
+      ...(decision?.reason ? { decisionReason: decision.reason } : {}),
+    };
+  });
+  return {
+    format: EXPORT_FORMAT,
+    projectKey,
+    exportedAt,
+    savedCount: assessments.length,
+    labelCount: assessments.reduce((sum, item) => sum + item.issueLabels.length, 0),
+    notAssessedYet: epics.filter((epic) => !records[epic.key]).map((epic) => epic.key),
+    assessments,
+  };
+}

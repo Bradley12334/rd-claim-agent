@@ -8,8 +8,9 @@
  *   3. handler: the resolver behind the "R&D claim" project page, with
  *      getProjectsOverview (the Projects tab, with the rule-based checks),
  *      decideAssessment (the Approve and Reject buttons), getCosts (the
- *      Costs tab), createFormDraft (the Create form draft button), and
- *      getSettings and saveSettings (the Settings tab).
+ *      Costs tab), createFormDraft (the Create form draft button),
+ *      getSettings and saveSettings (the Settings tab), and
+ *      exportAssessments (the Settings tab's Show saved assessments button).
  *
  * Costs and the form draft are only ever run by a person pressing a button
  * on the page, with fixed rules (src/costs.js and src/form.js). The agent
@@ -18,7 +19,7 @@
 import Resolver from '@forge/resolver';
 import { cleanKey, isIssueKey, projectKeyFromContext } from './lib/projectKey.js';
 import { roundHours } from './lib/period.js';
-import { buildDecisionRecord, buildOverviewRows, currentDecision, readDecision } from './lib/assessments.js';
+import { buildAssessmentExport, buildDecisionRecord, buildOverviewRows, currentDecision, readDecision } from './lib/assessments.js';
 import { buildSettingsRecord, effectiveSettings, readSettingsInput } from './lib/settings.js';
 import { getAssessment, saveDecision, saveSettings } from './lib/store.js';
 import { getCurrentUser, getIssue, getProject } from './lib/atlassian.js';
@@ -29,6 +30,7 @@ import { createPage, findPageByTitle, findSpace, updatePage } from './lib/conflu
 import {
   checksForEpics,
   childrenByEpic,
+  findEpics,
   loadClaimProjects,
   loadCosts,
   loadLinkedPages,
@@ -338,6 +340,33 @@ resolver.define('saveSettings', async ({ payload, context }) => {
     if (isConsentError(err)) throw err;
     console.error('saveSettings failed:', err);
     return { ok: false, errors: [describeError(err)] };
+  }
+});
+
+/**
+ * The Settings tab's Show saved assessments button: every saved assessment in
+ * this Jira space, with its work item labels, as JSON for the page to show in
+ * a box to copy from (see buildAssessmentExport). Only epics the person can
+ * see in Jira are included, because the epics are found as the user. Saved
+ * to a file, the JSON is scored on the person's own computer with
+ * scripts/eval.mjs, so the answer key never goes near the site.
+ */
+resolver.define('exportAssessments', async ({ context }) => {
+  const projectKey = context?.extension?.project?.key;
+  if (!projectKey) return { ok: false, error: 'This page did not receive a Jira space key.' };
+  try {
+    const epics = await findEpics(projectKey, ['summary']);
+    const { records, decisions } = await loadSavedForEpics(
+      projectKey,
+      epics.map((epic) => epic.key)
+    );
+    const data = buildAssessmentExport({ projectKey, epics, records, decisions, exportedAt: new Date().toISOString() });
+    console.log(`exportAssessments: ${projectKey} ${data.savedCount} assessments, ${data.labelCount} labels`);
+    return { ok: true, data };
+  } catch (err) {
+    if (isConsentError(err)) throw err;
+    console.error('exportAssessments failed:', err);
+    return { ok: false, error: describeError(err) };
   }
 });
 

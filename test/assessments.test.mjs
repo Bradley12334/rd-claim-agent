@@ -2,9 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  EXPORT_FORMAT,
   assessmentForAgent,
   assessmentKey,
   assessmentPrefix,
+  buildAssessmentExport,
   buildAssessmentRecord,
   buildDecisionRecord,
   buildOverviewRows,
@@ -248,4 +250,68 @@ test('buildOverviewRows joins projects, work items, assessments and decisions', 
   assert.equal(rows[1].assessment, null);
   assert.equal(rows[1].decision, null);
   assert.equal(rows[1].workItems.length, 1);
+});
+
+test('buildAssessmentExport lists the saved assessments of visible epics, with labels and decisions but no people', () => {
+  const epics = [
+    { key: 'ABC-1', fields: { summary: 'One' } },
+    { key: 'ABC-5', fields: { summary: 'Two' } },
+    { key: 'ABC-9', fields: { summary: 'Three' } },
+  ];
+  const record = (epicKey, extra = {}) => ({
+    version: 1,
+    epicKey,
+    projectKey: 'ABC',
+    epicSummary: `Epic ${epicKey}`,
+    assessment: 'matches',
+    tests: { advance: 'met', uncertainty: 'met', resolution: 'unclear' },
+    testsSummary: 'Advance: met.',
+    warnings: [],
+    issueLabels: [{ ...label('ABC-2'), extra: 'dropped' }],
+    unlabelled: [],
+    savedBy: 'acc-1',
+    savedByName: 'Sam',
+    savedAt: 't1',
+    ...extra,
+  });
+  const records = byEpicKey([record('ABC-1'), record('ABC-5', { assessment: 'unclear', issueLabels: [], unlabelled: ['ABC-6'] })]);
+  const decisions = byEpicKey([
+    { epicKey: 'ABC-1', decision: 'rejected', reason: 'FL-7 is a load test', decidedByName: 'Alex', assessmentSavedAt: 't1' },
+    { epicKey: 'ABC-5', decision: 'approved', assessmentSavedAt: 't0' },
+  ]);
+  const data = buildAssessmentExport({ projectKey: 'ABC', epics, records, decisions, exportedAt: '2026-12-17T18:00:00.000Z' });
+
+  assert.equal(data.format, EXPORT_FORMAT);
+  assert.equal(data.projectKey, 'ABC');
+  assert.equal(data.exportedAt, '2026-12-17T18:00:00.000Z');
+  assert.equal(data.savedCount, 2);
+  assert.equal(data.labelCount, 1);
+  assert.deepEqual(data.notAssessedYet, ['ABC-9']);
+  assert.deepEqual(data.assessments[0], {
+    epicKey: 'ABC-1',
+    epicSummary: 'Epic ABC-1',
+    assessment: 'matches',
+    tests: { advance: 'met', uncertainty: 'met', resolution: 'unclear' },
+    testsSummary: 'Advance: met.',
+    warnings: [],
+    issueLabels: [{ key: 'ABC-2', label: 'direct', confidence: 'high', reason: 'Tested an approach against the target' }],
+    unlabelled: [],
+    savedAt: 't1',
+    decision: 'rejected',
+    decisionReason: 'FL-7 is a load test',
+  });
+  // A decision made on an earlier assessment no longer applies.
+  assert.equal(data.assessments[1].decision, 'No decision yet');
+  assert.equal('decisionReason' in data.assessments[1], false);
+  assert.deepEqual(data.assessments[1].unlabelled, ['ABC-6']);
+  // No names or account ids anywhere.
+  assert.doesNotMatch(JSON.stringify(data), /Sam|Alex|acc-1/);
+});
+
+test('buildAssessmentExport leaves out assessments of epics the user cannot see', () => {
+  const records = byEpicKey([{ epicKey: 'ABC-20', assessment: 'matches', issueLabels: [], savedAt: 't1' }]);
+  const data = buildAssessmentExport({ projectKey: 'ABC', epics: [{ key: 'ABC-1', fields: {} }], records, exportedAt: 'now' });
+  assert.equal(data.savedCount, 0);
+  assert.deepEqual(data.assessments, []);
+  assert.deepEqual(data.notAssessedYet, ['ABC-1']);
 });
