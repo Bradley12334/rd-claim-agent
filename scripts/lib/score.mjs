@@ -25,7 +25,13 @@
  *   doesn't. Borderline work items are left out of the scores and listed
  *   apart, with the agent's label and reason.
  */
-import { EXPORT_FORMAT } from '../../src/lib/assessments.js';
+
+/**
+ * The format name buildAssessmentExport (src/lib/assessments.js) writes into
+ * every export. It is repeated here so the script loads nothing from src/;
+ * test/score.test.mjs checks that the two stay the same.
+ */
+export const EXPORT_FORMAT = 'rd-claim-agent saved assessments, version 1';
 
 /** Labels that count toward the claim. */
 export const COUNTING_LABELS = ['direct', 'indirect'];

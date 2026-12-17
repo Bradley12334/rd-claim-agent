@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { EXPORT_FORMAT } from '../src/lib/assessments.js';
 import {
+  EXPORT_FORMAT as SCRIPT_EXPORT_FORMAT,
   countsTowardClaim,
   percentText,
   projectRefOf,
@@ -62,6 +63,10 @@ const EXPORTED = {
   ],
 };
 const TITLES = { P1: 'Categorisation', 'P1-2': 'Ship it', 'P3-1': 'Try a model' };
+
+test('the script reads the format the Settings tab exports', () => {
+  assert.equal(SCRIPT_EXPORT_FORMAT, EXPORT_FORMAT);
+});
 
 test('countsTowardClaim: direct and indirect count, none does not', () => {
   assert.equal(countsTowardClaim('direct'), true);

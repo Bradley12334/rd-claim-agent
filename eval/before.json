@@ -1,0 +1,406 @@
+{
+  "format": "rd-claim-agent saved assessments, version 1",
+  "projectKey": "FL",
+  "exportedAt": "2026-12-17T18:09:53.864Z",
+  "savedCount": 8,
+  "labelCount": 41,
+  "notAssessedYet": [],
+  "assessments": [
+    {
+      "epicKey": "FL-1",
+      "epicSummary": "Real-time transaction categorisation",
+      "assessment": "matches",
+      "tests": {
+        "advance": "met",
+        "resolution": "met",
+        "uncertainty": "met"
+      },
+      "testsSummary": "Advance: met. The project sought to improve accuracy and latency on truncated merchant descriptions where existing models failed (Design page).\nUncertainty: met. It was unknown if accuracy would survive distillation on very short strings while meeting CPU latency limits (FL-6).\nResolution: met. The team tested multiple models, eventually resolving the uncertainty with a custom character-level tokeniser and distilled model (FL-6).",
+      "warnings": [],
+      "issueLabels": [
+        {
+          "key": "FL-2",
+          "label": "direct",
+          "confidence": "high",
+          "reason": "Establishing a baseline to measure the technological advance against."
+        },
+        {
+          "key": "FL-3",
+          "label": "direct",
+          "confidence": "high",
+          "reason": "Creating the essential test data set required for the experiments."
+        },
+        {
+          "key": "FL-4",
+          "label": "direct",
+          "confidence": "high",
+          "reason": "Testing a hypothesis that a linear model could meet the targets."
+        },
+        {
+          "key": "FL-5",
+          "label": "direct",
+          "confidence": "high",
+          "reason": "Testing an approach to resolve the accuracy/latency trade-off."
+        },
+        {
+          "key": "FL-6",
+          "label": "direct",
+          "confidence": "high",
+          "reason": "Primary work to resolve the uncertainty using a new technical approach."
+        },
+        {
+          "key": "FL-7",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Routine performance testing after the uncertainty was resolved."
+        },
+        {
+          "key": "FL-8",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Routine integration and documentation work."
+        },
+        {
+          "key": "FL-9",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Routine deployment and configuration using standard templates."
+        }
+      ],
+      "unlabelled": [],
+      "savedAt": "2026-12-11T17:25:21.411Z",
+      "decision": "approved"
+    },
+    {
+      "epicKey": "FL-10",
+      "epicSummary": "Forecasts for businesses with under 90 days of history",
+      "assessment": "matches",
+      "tests": {
+        "advance": "met",
+        "resolution": "met",
+        "uncertainty": "met"
+      },
+      "testsSummary": "Advance: met. Sought <15% error for short histories where no published pooling method existed (Design: forecasting with short histories).\nUncertainty: met. Unknown if target was possible with <1 seasonal cycle or if industry pooling would help (FL-13, Design page).\nResolution: met. Tested ARIMA, gradient-boosted, and hierarchical Bayesian models against the target (FL-11, FL-12, FL-13).",
+      "warnings": [],
+      "issueLabels": [
+        {
+          "key": "FL-11",
+          "label": "direct",
+          "confidence": "high",
+          "reason": "Tested standard approaches against the target and recorded failure."
+        },
+        {
+          "key": "FL-12",
+          "label": "direct",
+          "confidence": "high",
+          "reason": "Tested a new approach against the target and identified why it failed."
+        },
+        {
+          "key": "FL-13",
+          "label": "direct",
+          "confidence": "high",
+          "reason": "Primary experimental work to resolve the uncertainty."
+        },
+        {
+          "key": "FL-14",
+          "label": "direct",
+          "confidence": "high",
+          "reason": "Building a necessary component for the experimental pooling model."
+        },
+        {
+          "key": "FL-15",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Validation after the error target was proven; uncertainty was already resolved."
+        },
+        {
+          "key": "FL-16",
+          "label": "none",
+          "confidence": "high",
+          "reason": "UI/Aesthetic work."
+        },
+        {
+          "key": "FL-17",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Content/Documentation."
+        }
+      ],
+      "unlabelled": [],
+      "savedAt": "2026-12-11T17:27:05.077Z",
+      "decision": "approved"
+    },
+    {
+      "epicKey": "FL-18",
+      "epicSummary": "Dashboard redesign 2025",
+      "assessment": "does not match",
+      "tests": {
+        "advance": "not met",
+        "resolution": "not met",
+        "uncertainty": "not met"
+      },
+      "testsSummary": "Advance: not met. The project sought a refresh of the dashboard and onboarding flow for better user activation (FL-18).\nUncertainty: not met. The uncertainty was about user conversion rates between two flows, which is a commercial/user research question (Brief: dashboard redesign 2025).\nResolution: not met. Activities were routine design, A/B testing, and standard bug fixing (FL-20, FL-22).",
+      "warnings": [
+        "The project is focused on user experience (UX) and branding rather than technological innovation.",
+        "The uncertainty identified is purely commercial/behavioural."
+      ],
+      "issueLabels": [
+        {
+          "key": "FL-19",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Aesthetic and functional layout change"
+        },
+        {
+          "key": "FL-20",
+          "label": "none",
+          "confidence": "high",
+          "reason": "User research into customer preference"
+        },
+        {
+          "key": "FL-21",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Cosmetic branding update"
+        },
+        {
+          "key": "FL-22",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Routine bug fix using a documented library patch"
+        },
+        {
+          "key": "FL-23",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Routine compliance and standard web development"
+        }
+      ],
+      "unlabelled": [],
+      "savedAt": "2026-12-11T11:34:53.623Z",
+      "decision": "approved"
+    },
+    {
+      "epicKey": "FL-24",
+      "epicSummary": "Move to managed Kubernetes in London",
+      "assessment": "does not match",
+      "tests": {
+        "advance": "not met",
+        "resolution": "not met",
+        "uncertainty": "not met"
+      },
+      "testsSummary": "Advance: not met. The project followed a provider's migration guide to move services to a managed cluster (FL-24).\nUncertainty: not met. Issues were resolved using standard sizing guides and routine fine-tuning (FL-27).\nResolution: not met. Work consisted of routine implementation tasks like writing Helm charts and updating pipelines (FL-25, FL-26).",
+      "warnings": [
+        "Routine Migration: The records show the team followed standard provider guides for the entire process."
+      ],
+      "issueLabels": [
+        {
+          "key": "FL-25",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Routine configuration based on provider examples."
+        },
+        {
+          "key": "FL-26",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Standard CI/CD integration for a new environment."
+        },
+        {
+          "key": "FL-27",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Routine troubleshooting resolved using a sizing guide."
+        },
+        {
+          "key": "FL-28",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Operational rollout of a working solution."
+        },
+        {
+          "key": "FL-29",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Decommissioning of old infrastructure."
+        }
+      ],
+      "unlabelled": [],
+      "savedAt": "2026-12-11T17:09:08.008Z",
+      "decision": "approved"
+    },
+    {
+      "epicKey": "FL-30",
+      "epicSummary": "Scam payment warnings",
+      "assessment": "matches",
+      "tests": {
+        "advance": "met",
+        "resolution": "met",
+        "uncertainty": "met"
+      },
+      "testsSummary": "Advance: met. The project sought to improve fraud detection using receiving account features and graph-based links where traditional signals fail (FL-30, FL-31, FL-32).\nUncertainty: met. It was unknown if receiving account features or onward transfer links could predict scams when payer behavior is normal (FL-31, FL-32).\nResolution: met. The team tested hypotheses through a spike with 600 cases and evaluated graph-based features and detection thresholds (FL-31, FL-32, FL-33).",
+      "warnings": [
+        "Thin evidence: no linked Confluence pages.",
+        "Small sample size (600 cases) for predictive model testing."
+      ],
+      "issueLabels": [
+        {
+          "key": "FL-31",
+          "label": "direct",
+          "confidence": "high",
+          "reason": "Testing a new predictive approach against labelled scam data."
+        },
+        {
+          "key": "FL-32",
+          "label": "direct",
+          "confidence": "high",
+          "reason": "Testing whether complex account links improve detection capability."
+        },
+        {
+          "key": "FL-33",
+          "label": "direct",
+          "confidence": "medium",
+          "reason": "Resolving the uncertainty of balancing detection vs false positives."
+        },
+        {
+          "key": "FL-34",
+          "label": "none",
+          "confidence": "high",
+          "reason": "UI design, wording, and user testing are excluded activities."
+        }
+      ],
+      "unlabelled": [],
+      "savedAt": "2026-12-11T17:10:47.378Z",
+      "decision": "approved"
+    },
+    {
+      "epicKey": "FL-35",
+      "epicSummary": "Import PDF bank statements",
+      "assessment": "does not match",
+      "tests": {
+        "advance": "not met",
+        "resolution": "not met",
+        "uncertainty": "not met"
+      },
+      "testsSummary": "Advance: not met. The project used existing open-source libraries and standard techniques rather than seeking a technological advance (FL-35).\nUncertainty: not met. Challenges like scan quality were resolved using documented steps from the OCR engine's own guides (FL-37).\nResolution: not met. The work involved routine configuration, template writing, and minor bug fixes (FL-38, FL-39).",
+      "warnings": [
+        "The records show the team followed standard documentation to achieve their goals.",
+        "There is no evidence of a technological uncertainty that required testing new hypotheses."
+      ],
+      "issueLabels": [
+        {
+          "key": "FL-36",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Routine use of open-source extraction library."
+        },
+        {
+          "key": "FL-37",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Tuning settings using documented OCR engine steps."
+        },
+        {
+          "key": "FL-38",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Routine data configuration and template writing."
+        },
+        {
+          "key": "FL-39",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Minor bug fix for a parsing error."
+        }
+      ],
+      "unlabelled": [],
+      "savedAt": "2026-12-11T17:12:17.472Z",
+      "decision": "approved"
+    },
+    {
+      "epicKey": "FL-40",
+      "epicSummary": "Peer spending benchmarks that expose no one's data",
+      "assessment": "matches",
+      "tests": {
+        "advance": "met",
+        "resolution": "met",
+        "uncertainty": "met"
+      },
+      "testsSummary": "Advance: met. Sought to maintain benchmark utility for small groups while preventing re-identification (Design: privacy-preserving spending benchmarks).\nUncertainty: met. Unknown if small-group benchmarks could be useful without revealing data; standard noise levels failed (FL-42).\nResolution: met. Tested k-anonymity and calibrated noise approaches against utility and re-identification targets (FL-41, FL-43).",
+      "warnings": [],
+      "issueLabels": [
+        {
+          "key": "FL-41",
+          "label": "direct",
+          "confidence": "high",
+          "reason": "Testing a privacy approach against a re-identification target."
+        },
+        {
+          "key": "FL-42",
+          "label": "direct",
+          "confidence": "high",
+          "reason": "Prototyping and measuring the utility of a standard technological approach."
+        },
+        {
+          "key": "FL-43",
+          "label": "direct",
+          "confidence": "high",
+          "reason": "Testing a new hypothesis to resolve the identified technological uncertainty."
+        },
+        {
+          "key": "FL-44",
+          "label": "indirect",
+          "confidence": "high",
+          "reason": "Scientific and technical information services to inform the project's direction."
+        },
+        {
+          "key": "FL-45",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Routine UI/UX work and dashboard layout."
+        }
+      ],
+      "unlabelled": [],
+      "savedAt": "2026-12-11T17:13:49.528Z",
+      "decision": "approved"
+    },
+    {
+      "epicKey": "FL-46",
+      "epicSummary": "Fewer failed bank connections",
+      "assessment": "does not match",
+      "tests": {
+        "advance": "not met",
+        "resolution": "not met",
+        "uncertainty": "not met"
+      },
+      "testsSummary": "Advance: not met. The project used standard integration practices like exponential backoff (FL-47) rather than seeking a technological advance.\nUncertainty: not met. Issues like early consent expiry were resolved by identifying known provider standards (FL-48), which is routine for a competent professional.\nResolution: not met. The work involved routine configuration and monitoring (FL-47, FL-49) rather than resolving technological uncertainty.",
+      "warnings": [
+        "Thin evidence: no linked Confluence design page.",
+        "Routine nature: tasks appear to be standard maintenance and optimization."
+      ],
+      "issueLabels": [
+        {
+          "key": "FL-47",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Routine implementation of a standard error-handling pattern."
+        },
+        {
+          "key": "FL-48",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Routine investigation of provider behavior and standard fix."
+        },
+        {
+          "key": "FL-49",
+          "label": "none",
+          "confidence": "high",
+          "reason": "Standard monitoring and UI work."
+        }
+      ],
+      "unlabelled": [],
+      "savedAt": "2026-12-11T17:15:17.648Z",
+      "decision": "approved"
+    }
+  ]
+}
