@@ -66,7 +66,7 @@ function project1() {
     ],
     testsSummary: 'Advance: met. SECRET SUMMARY.',
   };
-  const decision = { decision: 'approved', decidedByName: 'Dana Lee', decidedAt: '2026-12-12T10:00:00.000Z' };
+  const decision = { decision: 'approved', decidedBy: 'acc-dana', decidedAt: '2026-12-12T10:00:00.000Z' };
   return { epic, children, pages: [DESIGN_PAGE], record, decision };
 }
 
@@ -79,7 +79,7 @@ function project10() {
     children,
     pages: [{ title: 'Private notes', url: `${SITE}/wiki/spaces/P/pages/9/Private`, error: 'You do not have permission to see this page.' }],
     record,
-    decision: { decision: 'approved', decidedByName: null, decidedAt: '2026-12-12T11:00:00.000Z' },
+    decision: { decision: 'approved', decidedBy: 'acc-gone', decidedAt: '2026-12-12T11:00:00.000Z' },
   };
 }
 
@@ -103,7 +103,8 @@ function costs() {
   };
 }
 
-const draftOf = () => buildDraft({ projects: [project1(), project10()], costs: costs(), period: PERIOD, siteBase: SITE });
+// Approvers are named from Jira when the draft is made; acc-gone has no name there.
+const draftOf = () => buildDraft({ projects: [project1(), project10()], costs: costs(), period: PERIOD, siteBase: SITE, names: { 'acc-dana': 'Dana Lee' } });
 
 test('the headings are HMRC’s, in order, with the sixth kept apart', () => {
   assert.deepEqual(
@@ -191,6 +192,7 @@ test('buildDraft numbers sources per project and lists what is missing', () => {
   assert.deepEqual(first.labelled.direct.map((item) => [item.id, item.number]), [['P-2', 2], ['P-3', 4]]);
   assert.deepEqual(first.labelled.indirect, []);
   assert.deepEqual(first.approval, { by: 'Dana Lee', at: '2026-12-12T10:00:00.000Z' });
+  assert.deepEqual(second.approval, { by: null, at: '2026-12-12T11:00:00.000Z' });
   assert.deepEqual(second.labelled.indirect.map((item) => [item.id, item.number]), [['P-11', 1]]);
   assert.deepEqual(draft.review.empty, [
     'P-1, heading 1 (main field)',

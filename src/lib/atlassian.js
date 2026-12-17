@@ -136,11 +136,24 @@ export async function getConfluencePage(pageId) {
 
 /**
  * The person using the app, as Jira knows them: { accountId, displayName }
- * (GET /rest/api/3/myself, scope read:jira-user). Used to save a readable
- * name next to an assessment or a decision.
+ * (GET /rest/api/3/myself, scope read:jira-user). Used to answer the agent
+ * with a readable name. The name is never stored: records keep only the
+ * account ID, and names are looked up when they are shown.
  */
 export async function getCurrentUser() {
   const res = await api.asUser().requestJira(route`/rest/api/3/myself`, { headers: JSON_HEADERS });
   const me = await readJson(res, 'Reading your Jira profile');
   return { accountId: me?.accountId ?? null, displayName: me?.displayName ?? null };
+}
+
+/**
+ * A person's current name in Jira, from their account ID (GET /rest/api/3/user,
+ * scope read:jira-user), or null if Jira gives none. The app stores account IDs
+ * only and looks names up like this when it shows them, as Atlassian's user
+ * privacy guidelines recommend.
+ */
+export async function getDisplayName(accountId) {
+  const res = await api.asUser().requestJira(route`/rest/api/3/user?accountId=${accountId}`, { headers: JSON_HEADERS });
+  const user = await readJson(res, 'Reading a person in Jira');
+  return user?.displayName ?? null;
 }

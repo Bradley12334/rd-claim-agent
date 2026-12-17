@@ -77,7 +77,7 @@ test('effectiveSettings fills in defaults', () => {
   assert.deepEqual(none, {
     projectKey: 'FL',
     saved: false,
-    period: { start: '2025-01-01', end: '2025-12-31' },
+    period: { start: '2025-12-12', end: '2026-12-11' },
     periodSource: 'default',
     defaultRate: null,
     rates: [],

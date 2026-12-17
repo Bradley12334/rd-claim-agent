@@ -9,12 +9,18 @@ const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /**
  * The claim period the R&D claim page shows until one is saved on its
- * Settings tab: the last full calendar year before today (UTC). In December
- * 2026 that is 1 January to 31 December 2025.
+ * Settings tab: the 12 months up to and including today (UTC), so hours
+ * logged today show up at once. On 17 December 2026 that is 18 December 2025
+ * to 17 December 2026. It is exactly 12 months long, so it can be saved as it
+ * is: on 29 February 2028 it starts on 1 March 2027.
  */
 export function defaultClaimPeriod(today = new Date()) {
-  const year = today.getUTCFullYear() - 1;
-  return { start: `${year}-01-01`, end: `${year}-12-31` };
+  const end = today.toISOString().slice(0, 10);
+  const [year, month, day] = end.split('-').map(Number);
+  // The same day a year earlier (28 February for 29 February), then the day after it.
+  const yearBefore = Date.UTC(year - 1, month - 1, month === 2 && day === 29 ? 28 : day);
+  const start = new Date(yearBefore + 86_400_000).toISOString().slice(0, 10);
+  return { start, end };
 }
 
 /**

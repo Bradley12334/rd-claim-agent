@@ -6,7 +6,7 @@
  * stored assessments are only returned for epics the user can see in Jira.
  */
 import { buildProjectList, mapWithLimit } from './lib/build.js';
-import { completeIssue, getConfluencePage, getRemoteLinks, searchIssues } from './lib/atlassian.js';
+import { completeIssue, getConfluencePage, getDisplayName, getRemoteLinks, searchIssues } from './lib/atlassian.js';
 import { byEpicKey } from './lib/assessments.js';
 import { confluencePagesFromRemoteLinks } from './lib/links.js';
 import { describeError, isConsentError } from './lib/errors.js';
@@ -23,6 +23,31 @@ const EPIC_FIELDS = ['summary', 'status', 'worklog'];
 const CHILD_FIELDS = ['parent', 'summary', 'issuetype', 'status', 'worklog'];
 /** The extra fields the rule-based checks search. */
 const TEXT_FIELDS = ['description', 'comment', 'labels'];
+
+/** At most this many names are looked up for one answer. */
+const MAX_NAMES = 50;
+
+/**
+ * Current names for account IDs, as { [accountId]: displayName }, looked up
+ * as the user. Saved records keep only account IDs, so this is how answers and
+ * the form draft name people. A name that can't be read is left out, so the
+ * caller falls back to another word; only missing consent is passed on.
+ */
+export async function liveNames(accountIds = []) {
+  const unique = [...new Set(accountIds.filter((id) => typeof id === 'string' && id))].slice(0, MAX_NAMES);
+  const names = {};
+  await mapWithLimit(unique, PARALLEL_CALLS, async (accountId) => {
+    try {
+      const name = await getDisplayName(accountId);
+      if (name) names[accountId] = name;
+    } catch (err) {
+      if (isConsentError(err)) throw err;
+      // No account ID in the log: it would tie a person to the error.
+      console.warn('Could not read a name from Jira:', err?.message ?? err);
+    }
+  });
+  return names;
+}
 
 /** The epics in a Jira space that the user can see, in key order. */
 export function findEpics(projectKey, fields) {

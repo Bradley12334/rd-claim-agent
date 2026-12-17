@@ -40,7 +40,7 @@ import {
 } from './lib/assessments.js';
 import { getSettings, saveAssessment } from './lib/store.js';
 import { describeError, isConsentError } from './lib/errors.js';
-import { PARALLEL_CALLS, findEpics, loadClaimProjects, loadSavedForEpics, readLinkedPage } from './claims.js';
+import { PARALLEL_CALLS, findEpics, liveNames, loadClaimProjects, loadSavedForEpics, readLinkedPage } from './claims.js';
 
 /** The issue fields get-project-evidence reads for the epic and each work item. */
 const EVIDENCE_FIELDS = ['summary', 'issuetype', 'status', 'labels', 'description', 'comment', 'worklog'];
@@ -238,12 +238,16 @@ export async function getSavedAssessments(payload) {
       epics.map((epic) => epic.key)
     );
     const saved = epics.filter((epic) => records[epic.key]);
+    // Records keep account IDs only, so the names are read from Jira now.
+    const names = await liveNames(
+      saved.flatMap((epic) => [records[epic.key].savedBy, decisions[epic.key]?.decidedBy])
+    );
 
     return {
       projectKey: chosen.key,
       projectKeySource: chosen.source,
       savedCount: saved.length,
-      assessments: saved.map((epic) => assessmentForAgent(records[epic.key], decisions[epic.key])),
+      assessments: saved.map((epic) => assessmentForAgent(records[epic.key], decisions[epic.key], names)),
       notAssessedYet: epics.filter((epic) => !records[epic.key]).map((epic) => ({ key: epic.key, summary: epic.fields?.summary ?? '' })),
       timesAreIn: 'UTC',
       ...(hiddenCount
@@ -287,7 +291,8 @@ function isEpic(type) {
 
 /**
  * Who is using the chat: the account ID from Forge's context, never from the
- * action's inputs, plus the person's name from Jira for readable answers.
+ * action's inputs, plus the person's name from Jira for a readable answer.
+ * Only the account ID is saved.
  */
 async function whoIsAsking(payload, requestContext) {
   const accountId = requestContext?.principal?.accountId ?? payload?.context?.accountId ?? requestContext?.accountId ?? null;

@@ -258,12 +258,14 @@ export function pickEvidence({ epic, children = [], pages = [], siteBase = '' })
  *   costs:    calculateCosts' result
  *   period:   the saved claim period { start, end }
  *   siteBase: such as https://example.atlassian.net, for work item links
+ *   names:    { [accountId]: current name } of the people who approved, looked
+ *             up when the draft is made (decisions keep account IDs only)
  *
  * Returns { title, period, rule, chosen, projects, review, counts }, where
  * review.empty lists the headings with nothing picked out and review.unread
  * the linked pages that couldn't be read.
  */
-export function buildDraft({ projects, costs, period, siteBase = '' }) {
+export function buildDraft({ projects, costs, period, siteBase = '', names = {} }) {
   const figuresOf = new Map(costs.projects.map((project) => [project.key, project]));
   const review = { empty: [], unread: [] };
   const counts = { quotes: 0, footnotes: 0 };
@@ -300,7 +302,10 @@ export function buildDraft({ projects, costs, period, siteBase = '' }) {
       summary: epic.fields?.summary ?? '',
       epicUrl: issueSource(epic, siteBase).url,
       figures: figuresOf.get(epic.key) ?? null,
-      approval: decision?.decision === 'approved' ? { by: decision.decidedByName || null, at: decision.decidedAt || null } : null,
+      approval:
+        decision?.decision === 'approved'
+          ? { by: names[decision.decidedBy] || decision.decidedByName || null, at: decision.decidedAt || null }
+          : null,
       headings,
       labelled,
       footnotes,

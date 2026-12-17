@@ -272,7 +272,8 @@ export function labelCounts(issueLabels = []) {
  *   epic:       { key, summary, projectKey }
  *   assessment: matches, does not match or unclear
  *   labels:     from parseIssueLabels, with unlabelled
- *   savedBy:    { accountId, displayName } of the person in the chat
+ *   savedBy:    { accountId } of the person in the chat. Only the account ID
+ *               is stored, never a name: names are looked up when shown.
  *   savedAt:    an ISO date and time
  */
 export function buildAssessmentRecord({ epic, assessment, testsSummary, warnings, labels = [], unlabelled = [], savedBy = {}, savedAt }) {
@@ -289,7 +290,6 @@ export function buildAssessmentRecord({ epic, assessment, testsSummary, warnings
     issueLabels: labels,
     unlabelled,
     savedBy: savedBy.accountId ?? null,
-    savedByName: savedBy.displayName ?? null,
     savedAt,
   };
 }
@@ -314,7 +314,8 @@ export function readDecision(input) {
 /**
  * The decision record stored next to an assessment. assessmentSavedAt ties it
  * to the assessment it was made on: when the agent saves a new assessment the
- * old decision no longer applies (see currentDecision).
+ * old decision no longer applies (see currentDecision). Who decided is kept
+ * as an account ID only, never a name.
  */
 export function buildDecisionRecord({ epicKey, decision, reason = '', decidedBy = {}, decidedAt, assessmentSavedAt }) {
   return {
@@ -323,7 +324,6 @@ export function buildDecisionRecord({ epicKey, decision, reason = '', decidedBy 
     decision,
     reason,
     decidedBy: decidedBy.accountId ?? null,
-    decidedByName: decidedBy.displayName ?? null,
     decidedAt,
     assessmentSavedAt,
   };
@@ -339,8 +339,12 @@ export function currentDecision(record, decision) {
 /* What the agent and the page get back                                */
 /* ------------------------------------------------------------------ */
 
-/** One saved assessment as get-saved-assessments returns it to the agent. */
-export function assessmentForAgent(record, decision) {
+/**
+ * One saved assessment as get-saved-assessments returns it to the agent.
+ * names: { [accountId]: current name } from liveNames. Records saved by
+ * earlier versions of the app may hold a name, used if Jira gives none.
+ */
+export function assessmentForAgent(record, decision, names = {}) {
   const current = currentDecision(record, decision);
   return {
     epicKey: record.epicKey,
@@ -349,7 +353,7 @@ export function assessmentForAgent(record, decision) {
     tests: record.tests,
     testsSummary: record.testsSummary,
     warnings: record.warnings,
-    savedBy: record.savedByName ?? record.savedBy ?? 'unknown',
+    savedBy: names[record.savedBy] ?? record.savedByName ?? 'unknown',
     savedAt: record.savedAt,
     labelCounts: labelCounts(record.issueLabels),
     issueLabels: record.issueLabels,
@@ -358,7 +362,7 @@ export function assessmentForAgent(record, decision) {
       ? {
           decision: current.decision,
           reason: current.reason || undefined,
-          decidedBy: current.decidedByName ?? current.decidedBy ?? 'unknown',
+          decidedBy: names[current.decidedBy] ?? current.decidedByName ?? 'unknown',
           decidedAt: current.decidedAt,
         }
       : 'No decision yet',
@@ -412,7 +416,6 @@ export function buildOverviewRows({ projects = [], children = [], records = {}, 
             labelCounts: labelCounts(record.issueLabels),
             unlabelled: record.unlabelled ?? [],
             savedBy: record.savedBy,
-            savedByName: record.savedByName,
             savedAt: record.savedAt,
           }
         : null,

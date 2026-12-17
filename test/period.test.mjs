@@ -66,10 +66,18 @@ test('hoursInPeriod rounds to two decimal places and skips worklogs without a da
   assert.equal(roundHours(1 / 3 + 1 / 3 + 1 / 3), 1);
 });
 
-test('defaultClaimPeriod is the last full calendar year', async () => {
+test('defaultClaimPeriod is the 12 months up to and including today', async () => {
   const { defaultClaimPeriod, lastDayOfTwelveMonths } = await import('../src/lib/period.js');
-  assert.deepEqual(defaultClaimPeriod(new Date('2026-12-11T12:00:00Z')), { start: '2025-01-01', end: '2025-12-31' });
-  assert.deepEqual(defaultClaimPeriod(new Date('2027-01-01T00:00:00Z')), { start: '2026-01-01', end: '2026-12-31' });
+  assert.deepEqual(defaultClaimPeriod(new Date('2026-12-17T18:40:00Z')), { start: '2025-12-18', end: '2026-12-17' });
+  assert.deepEqual(defaultClaimPeriod(new Date('2027-01-01T00:00:00Z')), { start: '2026-01-02', end: '2027-01-01' });
+  assert.deepEqual(defaultClaimPeriod(new Date('2026-12-31T23:59:59Z')), { start: '2026-01-01', end: '2026-12-31' });
+  assert.deepEqual(defaultClaimPeriod(new Date('2028-02-29T12:00:00Z')), { start: '2027-03-01', end: '2028-02-29' });
+  assert.deepEqual(defaultClaimPeriod(new Date('2027-03-01T12:00:00Z')), { start: '2026-03-02', end: '2027-03-01' });
+  // Always exactly 12 months, so the Settings tab accepts it as it is.
+  for (const day of ['2026-12-17', '2027-01-01', '2028-02-29', '2028-03-01', '2027-02-28', '2026-06-30']) {
+    const { start, end } = defaultClaimPeriod(new Date(`${day}T12:00:00Z`));
+    assert.equal(lastDayOfTwelveMonths(start), end, day);
+  }
   assert.equal(lastDayOfTwelveMonths('2025-01-01'), '2025-12-31');
   assert.equal(lastDayOfTwelveMonths('2024-04-06'), '2025-04-05');
   assert.equal(lastDayOfTwelveMonths('2024-02-29'), '2025-02-28');

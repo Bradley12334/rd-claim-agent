@@ -444,7 +444,7 @@ const DetailsModal = ({ row, onClose }) => {
               <Inline space="space.100" alignBlock="center" shouldWrap>
                 <AssessmentLozenge value={assessment.value} />
                 <Text>Saved by</Text>
-                {assessment.savedBy ? <User accountId={assessment.savedBy} /> : <Text>{assessment.savedByName || 'someone'}</Text>}
+                {assessment.savedBy ? <User accountId={assessment.savedBy} /> : <Text>someone</Text>}
                 <Text>{dateAndTime(assessment.savedAt)}</Text>
               </Inline>
               <Heading as="h3" size="small">
@@ -589,7 +589,7 @@ const ProjectsTab = ({ overview, loading, loadError, notice, busy, onReload, onS
           <Text>
             {`${count(rows.length, 'project')} with ${hoursText(overview.totalHours)} logged in the claim period, ` +
               `${longDate(overview.period.start)} to ${longDate(overview.period.end)}` +
-              `${overview.periodSource === 'default' ? ' (a default until you save your own on the Settings tab)' : ''}. ` +
+              `${overview.periodSource === 'default' ? ' (the 12 months up to today, until you save a claim period on the Settings tab)' : ''}. ` +
               `${assessed} assessed, ${approved} approved, ${rejected} rejected.`}
           </Text>
           <Button appearance="subtle" onClick={onReload} isDisabled={loading}>
@@ -750,8 +750,9 @@ const CostsTab = ({ state, draft, onReload, onOpenSettings, onCreateDraft }) => 
             ? `${count(counting, 'project')} ${counting === 1 ? 'counts' : 'count'}: the saved assessment says the evidence matches ` +
               `the tests and the team approved it. Staff costs in the claim period, ${longDate(period.start)} to ` +
               `${longDate(period.end)}: ${pounds(result.totals.costLowPence)} to ${pounds(result.totals.costHighPence)}.`
-            : 'No project counts yet. A project counts once its saved assessment says the evidence matches the tests and the ' +
-              'team approves it on the Projects tab.'}
+            : 'No project counts yet. A project counts once R&D Claim Agent has saved an assessment that says the evidence ' +
+              'matches the tests, and the team has approved it on the Projects tab. The agent works in Rovo chat, so on a ' +
+              'site without Rovo this tab stays empty.'}
         </Text>
         <Button appearance="subtle" onClick={onReload} isDisabled={loading}>
           Refresh
@@ -976,11 +977,10 @@ const SettingsForm = ({ settings, onSaved }) => {
           id="default-rate"
           name="default-rate"
           width="small"
-          placeholder="45"
           defaultValue={defaultRate}
           onChange={(event) => changed(setDefaultRate)(event?.target?.value ?? '')}
         />
-        <HelperMessage>The staff cost of an hour of work, used for everyone without their own rate below.</HelperMessage>
+        <HelperMessage>Type the staff cost of an hour of work in pounds, such as 45. It applies to everyone without their own rate below.</HelperMessage>
 
         <Text>Rates per person are optional. A person's rate replaces the default for the hours they logged.</Text>
         {rateRows.length > 0 && <DynamicTable head={RATES_HEAD} rows={rateRows} />}
@@ -1033,7 +1033,7 @@ const SettingsForm = ({ settings, onSaved }) => {
             <Text size="small">{dateAndTime(settings.savedAt)}</Text>
           </Inline>
         ) : (
-          <Text size="small">Not saved yet: the page is using a default claim period.</Text>
+          <Text size="small">Not saved yet: until you save a claim period, the page uses the 12 months up to today.</Text>
         )}
       </Inline>
     </Stack>

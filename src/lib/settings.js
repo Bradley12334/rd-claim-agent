@@ -126,9 +126,9 @@ export function buildSettingsRecord({ projectKey, settings, savedBy = null, save
 
 /**
  * The settings the page and the actions work with: what was saved, with
- * defaults for anything missing. The claim period falls back to the last
- * full calendar year (periodSource says which), and the Confluence space to
- * the Jira space's key. defaultRate stays null until one is saved.
+ * defaults for anything missing. The claim period falls back to the 12 months
+ * up to today (periodSource says which), and the Confluence space to the Jira
+ * space's key. defaultRate stays null until one is saved.
  */
 export function effectiveSettings(saved, { projectKey, today = new Date() }) {
   const hasPeriod = Boolean(saved) && isIsoDate(saved.periodStart) && isIsoDate(saved.periodEnd);

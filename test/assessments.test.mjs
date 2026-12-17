@@ -183,9 +183,10 @@ test('buildAssessmentRecord stores the checked inputs with who saved it and when
     issueLabels: labels,
     unlabelled: ['ABC-4'],
     savedBy: 'acc-1',
-    savedByName: 'Sam',
     savedAt: '2026-12-10T18:00:00.000Z',
   });
+  // Only the account ID is kept, never the name.
+  assert.equal('savedByName' in record, false);
   assert.deepEqual(labelCounts(labels), { direct: 1, indirect: 0, none: 1 });
 });
 
@@ -207,11 +208,24 @@ test('a decision only counts for the assessment it was made on', () => {
     assessmentSavedAt: record.savedAt,
   });
   assert.equal(decision.decidedBy, 'acc-2');
+  assert.equal('decidedByName' in decision, false);
   assert.equal(currentDecision(record, decision), decision);
   assert.equal(currentDecision({ ...record, savedAt: '2026-12-12T00:00:00.000Z' }, decision), null);
   assert.equal(currentDecision(record, null), null);
 
-  assert.deepEqual(assessmentForAgent(record, decision).decision, { decision: 'approved', reason: undefined, decidedBy: 'Alex', decidedAt: '2026-12-11T09:00:00.000Z' });
+  // Names come from Jira when the agent asks, by account ID.
+  const names = { 'acc-1': 'Sam', 'acc-2': 'Alex' };
+  assert.deepEqual(assessmentForAgent({ ...record, savedBy: 'acc-1' }, decision, names).decision, {
+    decision: 'approved',
+    reason: undefined,
+    decidedBy: 'Alex',
+    decidedAt: '2026-12-11T09:00:00.000Z',
+  });
+  assert.equal(assessmentForAgent({ ...record, savedBy: 'acc-1' }, decision, names).savedBy, 'Sam');
+  // No name from Jira: a name an older version stored, then 'unknown'.
+  assert.equal(assessmentForAgent(record, { ...decision, decidedByName: 'Old name' }).decision.decidedBy, 'Old name');
+  assert.equal(assessmentForAgent({ ...record, savedBy: 'acc-9' }, decision).savedBy, 'unknown');
+  assert.equal(assessmentForAgent(record, decision).decision.decidedBy, 'unknown');
   assert.equal(assessmentForAgent({ ...record, savedAt: 'later' }, decision).decision, 'No decision yet');
 });
 
@@ -234,6 +248,7 @@ test('buildOverviewRows joins projects, work items, assessments and decisions', 
     savedByName: 'Sam',
     savedAt: 't1',
   };
+  // savedByName is how records from older versions looked: the page gets the account ID only.
   const decisions = byEpicKey([{ epicKey: 'ABC-1', decision: 'rejected', reason: 'thin', assessmentSavedAt: 't1' }, { epicKey: 'ABC-5', decision: 'approved', assessmentSavedAt: 't0' }]);
   const rows = buildOverviewRows({ projects, children, records: byEpicKey([record]), decisions });
 
@@ -243,6 +258,8 @@ test('buildOverviewRows joins projects, work items, assessments and decisions', 
     { key: 'ABC-3', summary: 'Item ABC-3', type: 'Task', status: 'Done', label: null, reason: null, confidence: null },
   ]);
   assert.equal(rows[0].assessment.value, 'unclear');
+  assert.equal(rows[0].assessment.savedBy, 'acc-1');
+  assert.equal('savedByName' in rows[0].assessment, false);
   assert.deepEqual(rows[0].assessment.labelCounts, { direct: 0, indirect: 1, none: 0 });
   assert.equal(rows[0].decision.decision, 'rejected');
   assert.equal(rows[0].hoursInPeriod, 10);

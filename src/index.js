@@ -22,7 +22,7 @@ import { roundHours } from './lib/period.js';
 import { buildAssessmentExport, buildDecisionRecord, buildOverviewRows, currentDecision, readDecision } from './lib/assessments.js';
 import { buildSettingsRecord, effectiveSettings, readSettingsInput } from './lib/settings.js';
 import { getAssessment, saveDecision, saveSettings } from './lib/store.js';
-import { getCurrentUser, getIssue, getProject } from './lib/atlassian.js';
+import { getIssue, getProject } from './lib/atlassian.js';
 import { describeError, isConsentError } from './lib/errors.js';
 import { STAFF_COSTS_ONLY } from './costs.js';
 import { buildDraft, draftSummary, renderDraft } from './form.js';
@@ -31,6 +31,7 @@ import {
   checksForEpics,
   childrenByEpic,
   findEpics,
+  liveNames,
   loadClaimProjects,
   loadCosts,
   loadLinkedPages,
@@ -88,7 +89,7 @@ const resolver = new Resolver();
  * the team's decision on it, and the rule-based checks from src/checks.js.
  * It uses the same code as list-claim-projects and get-saved-assessments,
  * and reads Jira and Confluence as the user. The claim period is the one
- * saved on the Settings tab, or the last calendar year until one is saved.
+ * saved on the Settings tab, or the 12 months up to today until one is saved.
  * If the user hasn't yet allowed the app's newest permissions, the
  * NeedsAuthenticationError this throws makes Forge show the "Allow access" prompt.
  */
@@ -159,18 +160,11 @@ resolver.define('decideAssessment', async ({ payload, context }) => {
       return { ok: false, stale: true, error: `A newer assessment of ${epicKey} was saved since this page loaded. Reload to see it.` };
     }
 
-    let me = null;
-    try {
-      me = await getCurrentUser();
-    } catch (err) {
-      if (isConsentError(err)) throw err;
-      console.warn('Could not read the current user:', err?.message ?? err);
-    }
     const decision = buildDecisionRecord({
       epicKey,
       decision: choice.decision,
       reason: choice.reason,
-      decidedBy: { accountId, displayName: me?.accountId === accountId ? me.displayName : null },
+      decidedBy: { accountId },
       decidedAt: new Date().toISOString(),
       assessmentSavedAt: record.savedAt,
     });
@@ -266,18 +260,16 @@ resolver.define('createFormDraft', async ({ context }) => {
     const firstPageUrl = Object.values(pagesByEpic).flat()[0]?.url;
     const siteBase = space.siteBase || originOf(firstPageUrl);
 
-    const draft = buildDraft({
-      projects: chosenEpics.map((epic) => ({
-        epic,
-        children: groups.get(epic.key) ?? [],
-        pages: pagesByEpic[epic.key] ?? [],
-        record: records[epic.key] ?? null,
-        decision: currentDecision(records[epic.key], decisions[epic.key]),
-      })),
-      costs: result,
-      period,
-      siteBase,
-    });
+    const chosen = chosenEpics.map((epic) => ({
+      epic,
+      children: groups.get(epic.key) ?? [],
+      pages: pagesByEpic[epic.key] ?? [],
+      record: records[epic.key] ?? null,
+      decision: currentDecision(records[epic.key], decisions[epic.key]),
+    }));
+    // Who approved each assessment, by their current name: records keep account IDs only.
+    const names = await liveNames(chosen.map((project) => project.decision?.decidedBy));
+    const draft = buildDraft({ projects: chosen, costs: result, period, siteBase, names });
     const storage = renderDraft(draft);
     const existing = await findPageByTitle(space.id, draft.title);
     const written = existing
