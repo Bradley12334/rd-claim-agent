@@ -179,9 +179,13 @@ function linesOf(text) {
   return typeof text === 'string' ? text.split('\n').filter((line) => line.trim()) : [];
 }
 
-/** The message of a failed invoke(), as plain text. */
+/** A plain sentence for a failed invoke(), which means the app itself failed or timed out. */
 function messageOf(err) {
-  return String(err?.message || err || 'Something went wrong.');
+  const text = String(err?.message || err || '')
+    .replace(/\s+/g, ' ')
+    .replace(/[.\s]+$/, '')
+    .slice(0, 200);
+  return text ? `Something went wrong (${text}). Reload the page and try again.` : 'Something went wrong. Reload the page and try again.';
 }
 
 /* ------------------------------------------------------------------ */
@@ -350,7 +354,7 @@ const CheckCell = ({ check }) => {
  * The rule-based checks for every epic, whether or not the agent has
  * assessed it. They come from src/checks.js through getProjectsOverview.
  */
-const RuleBasedChecks = ({ rows, loading }) => {
+const RuleBasedChecks = ({ rows, loading, failed }) => {
   const tableRows = rows.map((row) => {
     const checks = row.checks ?? [];
     const byId = Object.fromEntries(checks.map((check) => [check.id, check]));
@@ -389,7 +393,7 @@ const RuleBasedChecks = ({ rows, loading }) => {
         head={CHECKS_HEAD}
         rows={tableRows}
         isLoading={loading}
-        emptyView={<Text>{loading ? 'Running the checks…' : 'There are no epics to check.'}</Text>}
+        emptyView={<Text>{loading ? 'Running the checks…' : failed ? 'No checks to show.' : 'There are no epics to check.'}</Text>}
       />
     </Stack>
   );
@@ -471,8 +475,9 @@ const DetailsModal = ({ row, onClose }) => {
           ) : (
             <SectionMessage appearance="information" title="Not assessed yet">
               <Text>
-                Ask R&D Claim Agent in Rovo to compare this project's evidence with HMRC's published R&D guidance. If you
-                agree with its assessment, ask it to save it, and it will appear here.
+                Ask R&D Claim Agent in Rovo chat to compare this project's evidence with HMRC's published R&D guidance. If
+                you agree with its assessment, ask it to save it, and it will appear here. The agent needs Rovo on this
+                site; without Rovo, the hours and checks still work.
               </Text>
             </SectionMessage>
           )}
@@ -481,7 +486,7 @@ const DetailsModal = ({ row, onClose }) => {
             caption={`Work items (${row.workItems.length})`}
             head={WORK_ITEMS_HEAD}
             rows={workItemRows}
-            emptyView={<Text>This epic has no work items.</Text>}
+            emptyView={<Text>This epic has no work items yet. Add the project's work items as children of the epic and log time on them.</Text>}
           />
           {assessment?.unlabelled?.length > 0 && (
             <Text>{`No label yet, because they were added after the assessment or left out: ${assessment.unlabelled.join(', ')}.`}</Text>
@@ -616,7 +621,15 @@ const ProjectsTab = ({ overview, loading, loadError, notice, busy, onReload, onS
         head={TABLE_HEAD}
         rows={tableRows}
         isLoading={loading}
-        emptyView={<Text>{loading ? 'Loading the projects…' : 'There are no epics in this Jira space that you can see.'}</Text>}
+        emptyView={
+          <Text>
+            {loading
+              ? 'Loading the projects…'
+              : loadError
+                ? 'No projects to show.'
+                : "There are no epics in this Jira space that you can see. Each R&D project is one epic: create an epic for the project, add the project's work items as its children, log time on them, then press Refresh."}
+          </Text>
+        }
       />
 
       <Text size="small">
@@ -624,7 +637,7 @@ const ProjectsTab = ({ overview, loading, loadError, notice, busy, onReload, onS
           `published R&D guidance. ${FINAL_WORD}`}
       </Text>
 
-      <RuleBasedChecks rows={rows} loading={loading} />
+      <RuleBasedChecks rows={rows} loading={loading} failed={Boolean(loadError)} />
     </Stack>
   );
 };
@@ -1080,6 +1093,9 @@ const SavedAssessmentsExport = () => {
       {data && (
         <Stack space="space.050">
           <Label labelFor="saved-assessments">{`${count(data.savedCount, 'saved assessment')}, ${count(data.labelCount, 'work item label')}`}</Label>
+          {data.savedCount === 0 && (
+            <Text>Nothing is saved yet. R&D Claim Agent saves an assessment when you ask it to in Rovo chat.</Text>
+          )}
           {/* A new key for each export starts the box again with the new text. */}
           <TextArea
             key={data.exportedAt}

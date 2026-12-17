@@ -225,7 +225,11 @@ export function runChecks({ epic, children = [], pages = [], period }) {
     passed: pages.length > 0,
     reason: pages.length
       ? `${pages.length === 1 ? '1 page' : `${pages.length} pages`} linked: ${pages.map((page) => page.title).join('; ')}.` +
-        (unreadable.length ? ` The checks couldn't read ${unreadable.map((page) => page.title).join('; ')}.` : '')
+        (unreadable.length
+          ? ` The checks couldn't read ${unreadable.map((page) => page.title).join('; ')}: check that ` +
+            `${unreadable.length === 1 ? 'it still exists and you can open it' : 'they still exist and you can open them'}, ` +
+            'or remove the link from the epic.'
+          : '')
       : 'No Confluence page is linked to the epic.',
   });
 

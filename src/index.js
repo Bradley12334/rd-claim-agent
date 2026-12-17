@@ -24,6 +24,7 @@ import { buildSettingsRecord, effectiveSettings, readSettingsInput } from './lib
 import { getAssessment, saveDecision, saveSettings } from './lib/store.js';
 import { getIssue, getProject } from './lib/atlassian.js';
 import { describeError, isConsentError } from './lib/errors.js';
+import { draftSpaceError, draftWriteError } from './lib/messages.js';
 import { STAFF_COSTS_ONLY } from './costs.js';
 import { buildDraft, draftSummary, renderDraft } from './form.js';
 import { createPage, findPageByTitle, findSpace, updatePage } from './lib/confluencePages.js';
@@ -58,12 +59,10 @@ export { listClaimProjects, getProjectEvidence, recordAssessments, getSavedAsses
 export async function ping(payload) {
   const context = payload?.context ?? {};
 
-  // Log what Rovo actually sent, so `forge logs` shows it if the test fails.
-  console.log('ping: context keys =', JSON.stringify(Object.keys(context)));
-  console.log('ping: context.jira =', JSON.stringify(context.jira ?? {}));
-
   // Best source: the page the user is on (project key, issue key or page address).
   const found = projectKeyFromContext(context);
+  // Only the space key goes in the logs, never the rest of the page context.
+  console.log(`ping: ${found ? `space ${found.key} (${found.source})` : 'no space in the page context'}`);
   if (found) {
     return `Project key: ${found.key} (${found.source}).`;
   }
@@ -243,7 +242,14 @@ resolver.define('createFormDraft', async ({ context }) => {
     }
 
     const spaceKey = settings.confluenceSpaceKey || projectKey;
-    const space = await findSpace(spaceKey);
+    let space;
+    try {
+      space = await findSpace(spaceKey);
+    } catch (err) {
+      if (isConsentError(err)) throw err;
+      console.warn(`createFormDraft: could not reach Confluence space ${spaceKey}:`, err?.message ?? err);
+      return { ok: false, error: draftSpaceError({ spaceKey, status: err?.status, sentence: describeError(err) }) };
+    }
     if (!space) {
       return {
         ok: false,
@@ -271,10 +277,18 @@ resolver.define('createFormDraft', async ({ context }) => {
     const names = await liveNames(chosen.map((project) => project.decision?.decidedBy));
     const draft = buildDraft({ projects: chosen, costs: result, period, siteBase, names });
     const storage = renderDraft(draft);
-    const existing = await findPageByTitle(space.id, draft.title);
-    const written = existing
-      ? await updatePage({ pageId: existing.id, title: draft.title, storage, version: existing.version + 1 })
-      : await createPage({ spaceId: space.id, title: draft.title, storage });
+    let existing;
+    let written;
+    try {
+      existing = await findPageByTitle(space.id, draft.title);
+      written = existing
+        ? await updatePage({ pageId: existing.id, title: draft.title, storage, version: existing.version + 1 })
+        : await createPage({ spaceId: space.id, title: draft.title, storage });
+    } catch (err) {
+      if (isConsentError(err)) throw err;
+      console.warn(`createFormDraft: could not write the page in space ${space.key}:`, err?.message ?? err);
+      return { ok: false, error: draftWriteError({ spaceKey: space.key, status: err?.status, sentence: describeError(err) }) };
+    }
     const base = written.base || (siteBase ? `${siteBase}/wiki` : '');
     const page = {
       title: draft.title,

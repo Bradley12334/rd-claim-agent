@@ -10,6 +10,7 @@ import { completeIssue, getConfluencePage, getDisplayName, getRemoteLinks, searc
 import { byEpicKey } from './lib/assessments.js';
 import { confluencePagesFromRemoteLinks } from './lib/links.js';
 import { describeError, isConsentError } from './lib/errors.js';
+import { pageReadError } from './lib/messages.js';
 import { effectiveSettings, ratesByPerson } from './lib/settings.js';
 import { getSettings, listStoredForProject } from './lib/store.js';
 import { calculateCosts, costInputsFromJira } from './costs.js';
@@ -107,7 +108,7 @@ export async function readLinkedPage(link) {
   } catch (err) {
     if (isConsentError(err)) throw err;
     console.warn(`Could not read Confluence page ${link.pageId}:`, err?.message ?? err);
-    return { title: link.title, url: link.url, error: describeError(err) };
+    return { title: link.title, url: link.url, error: pageReadError({ status: err?.status, sentence: describeError(err) }) };
   }
 }
 

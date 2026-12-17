@@ -9,29 +9,39 @@
  */
 import api, { route } from '@forge/api';
 import { isPartial } from './build.js';
+import { apiErrorSentence, errorDetail } from './messages.js';
 
 /** Stop reading search results after this many work items, to stay inside Forge's time limit. */
 const MAX_SEARCH_RESULTS = 1000;
 
-/** An error answer from Jira or Confluence, with its HTTP status. */
+/**
+ * An error answer from Jira or Confluence. Its message is a plain sentence
+ * (src/lib/messages.js); status is the HTTP status, what names the call and
+ * detail holds the short messages from a JSON answer, never HTML.
+ */
 export class ProductApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, { what = '', detail = '' } = {}) {
     super(message);
     this.name = 'ProductApiError';
     this.status = status;
+    this.what = what;
+    this.detail = detail;
   }
 }
 
-/** Returns the JSON body of a successful response, or throws ProductApiError. */
+/**
+ * Returns the JSON body of a successful response, or throws ProductApiError
+ * with a plain sentence. what names the call, such as "Reading FL-1".
+ */
 export async function readJson(res, what) {
   if (res.ok) return res.status === 204 ? null : res.json();
   let detail = '';
   try {
-    detail = (await res.text()).replace(/\s+/g, ' ').slice(0, 300);
+    detail = errorDetail(await res.text());
   } catch {
-    // No body to show.
+    // No body to read.
   }
-  throw new ProductApiError(`${what} failed with status ${res.status}${detail ? `: ${detail}` : ''}`, res.status);
+  throw new ProductApiError(apiErrorSentence({ what, status: res.status, detail }), res.status, { what, detail });
 }
 
 const JSON_HEADERS = { Accept: 'application/json' };
@@ -49,7 +59,7 @@ export async function searchIssues(jql, fields) {
       headers: { ...JSON_HEADERS, 'Content-Type': 'application/json' },
       body: JSON.stringify({ jql, fields, maxResults: 100, ...(nextPageToken ? { nextPageToken } : {}) }),
     });
-    const page = await readJson(res, 'Jira search');
+    const page = await readJson(res, 'Searching Jira');
     issues.push(...(page?.issues ?? []));
     nextPageToken = page?.isLast === false || (page?.isLast === undefined && page?.nextPageToken) ? page.nextPageToken : undefined;
   } while (nextPageToken && issues.length < MAX_SEARCH_RESULTS);
@@ -80,7 +90,7 @@ export async function getAllWorklogs(issueKey) {
     const res = await api
       .asUser()
       .requestJira(route`/rest/api/3/issue/${issueKey}/worklog?startAt=${worklogs.length}&maxResults=1000`, { headers: JSON_HEADERS });
-    const page = await readJson(res, `Worklogs of ${issueKey}`);
+    const page = await readJson(res, `Reading the worklogs of ${issueKey}`);
     const batch = page?.worklogs ?? [];
     worklogs.push(...batch);
     if (!batch.length || worklogs.length >= (page?.total ?? 0)) return worklogs;
@@ -96,7 +106,7 @@ export async function getAllComments(issueKey) {
       .requestJira(route`/rest/api/3/issue/${issueKey}/comment?startAt=${comments.length}&maxResults=100&orderBy=created`, {
         headers: JSON_HEADERS,
       });
-    const page = await readJson(res, `Comments of ${issueKey}`);
+    const page = await readJson(res, `Reading the comments of ${issueKey}`);
     const batch = page?.comments ?? [];
     comments.push(...batch);
     if (!batch.length || comments.length >= (page?.total ?? 0)) return comments;
@@ -121,7 +131,7 @@ export async function completeIssue(issue) {
 /** The links from an issue to pages outside Jira (GET /rest/api/3/issue/{key}/remotelink). */
 export async function getRemoteLinks(issueKey) {
   const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`, { headers: JSON_HEADERS });
-  const links = await readJson(res, `Links of ${issueKey}`);
+  const links = await readJson(res, `Reading the links of ${issueKey}`);
   return Array.isArray(links) ? links : [];
 }
 
@@ -130,7 +140,7 @@ export async function getConfluencePage(pageId) {
   const res = await api
     .asUser()
     .requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=storage`, { headers: JSON_HEADERS });
-  const page = await readJson(res, `Confluence page ${pageId}`);
+  const page = await readJson(res, `Reading Confluence page ${pageId}`);
   return { id: page?.id, title: page?.title, storage: page?.body?.storage?.value ?? '' };
 }
 

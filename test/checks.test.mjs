@@ -92,7 +92,7 @@ test('rnd labels with no uncertainty and no failed approach get a warning', () =
   const checks = byId(result);
   assert.equal(result.warnings, 3);
   assert.equal(checks.page.passed, true);
-  assert.match(checks.page.reason, /The checks couldn't read Runbook\./);
+  assert.match(checks.page.reason, /The checks couldn't read Runbook: check that it still exists and you can open it, or remove the link from the epic\./);
   assert.equal(checks.uncertainty.passed, false);
   assert.equal(checks.failedApproach.passed, false);
   assert.equal(checks.rndLabels.passed, false);

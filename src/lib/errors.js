@@ -7,23 +7,19 @@
  */
 import { NeedsAuthenticationError } from '@forge/api';
 import { ProductApiError } from './atlassian.js';
+import { unexpectedErrorSentence } from './messages.js';
 
 /** True when Forge needs the person's permission before the app can act as them. */
 export function isConsentError(err) {
   return err instanceof NeedsAuthenticationError || err?.name === 'NeedsAuthenticationError' || err?.code === 'NEEDS_AUTHENTICATION_ERR';
 }
 
-/** A short explanation of a failed call that the agent or the page can pass on. */
+/**
+ * A plain sentence about a failure that the agent or the page can pass on:
+ * what failed and what to do, never a stack trace or an HTML page. A Jira or
+ * Confluence error already carries one (readJson in src/lib/atlassian.js).
+ */
 export function describeError(err) {
-  if (err instanceof ProductApiError) {
-    if (err.status === 401 || err.status === 403) {
-      return (
-        `${err.message}. The user may not have permission to see this, or the app may need their permission again: ` +
-        'ask them to open the R&D claim page in the Jira space once and click Allow access if it asks.'
-      );
-    }
-    if (err.status === 404) return `${err.message}. Check the key: it may be wrong, or the user can't see that item.`;
-    return err.message;
-  }
-  return `Unexpected error: ${err?.message ?? String(err)}`;
+  if (err instanceof ProductApiError) return err.message;
+  return unexpectedErrorSentence(err?.message ?? String(err ?? ''));
 }

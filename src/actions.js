@@ -86,7 +86,14 @@ export async function listClaimProjects(payload) {
       costsAndForm: COSTS_AND_FORM,
     };
     if (!projects.length) {
-      return { ...result, totalHoursInPeriod: 0, epics: [], note: `Jira space ${chosen.key} has no epics that you can see.` };
+      return {
+        ...result,
+        totalHoursInPeriod: 0,
+        epics: [],
+        note:
+          `Jira space ${chosen.key} has no epics that you can see. Each R&D project is one epic: the team creates an epic ` +
+          "for the project, adds the project's work items as its children and logs time on them.",
+      };
     }
     return {
       ...result,
@@ -238,6 +245,11 @@ export async function getSavedAssessments(payload) {
       epics.map((epic) => epic.key)
     );
     const saved = epics.filter((epic) => records[epic.key]);
+    const notes = [];
+    if (!saved.length) notes.push(`No assessments are saved in Jira space ${chosen.key} yet.`);
+    if (hiddenCount) {
+      notes.push(`${hiddenCount} more saved assessment(s) are for epics the user can't see or that no longer exist, so they are left out.`);
+    }
     // Records keep account IDs only, so the names are read from Jira now.
     const names = await liveNames(
       saved.flatMap((epic) => [records[epic.key].savedBy, decisions[epic.key]?.decidedBy])
@@ -250,9 +262,7 @@ export async function getSavedAssessments(payload) {
       assessments: saved.map((epic) => assessmentForAgent(records[epic.key], decisions[epic.key], names)),
       notAssessedYet: epics.filter((epic) => !records[epic.key]).map((epic) => ({ key: epic.key, summary: epic.fields?.summary ?? '' })),
       timesAreIn: 'UTC',
-      ...(hiddenCount
-        ? { note: `${hiddenCount} more saved assessment(s) are for epics the user can't see or that no longer exist, so they are left out.` }
-        : {}),
+      ...(notes.length ? { note: notes.join(' ') } : {}),
       reminder: "These are the agent's saved comparisons with HMRC's guidance. The team and its adviser decide.",
       costsAndForm: COSTS_AND_FORM,
     };
